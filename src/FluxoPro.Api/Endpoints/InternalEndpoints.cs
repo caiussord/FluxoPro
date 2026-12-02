@@ -35,18 +35,12 @@ public static class InternalEndpoints
         {
             var quote = await db.Get(id); if (quote is null) return Results.NotFound();
             var templates = await db.Templates();
-            var rendered = templates.ToDictionary(t => t.Chave, t => new
-            {
-                assunto = Render(t.Assunto, quote),
-                corpo = Render(t.Corpo, quote),
-                texto = EmailComposer.Text(quote, Render(t.Corpo, quote), t.Chave == "equipe"),
-                html = EmailComposer.Html(quote, Render(t.Corpo, quote), t.Chave == "equipe")
-            });
+            var rendered = templates.ToDictionary(template => template.Chave,
+                template => new EmailMessageBuilder().ForQuote(quote).UsingTemplate(template).Build());
             return Results.Ok(rendered);
         });
     }
 
-    private static string Render(string text, Quote q) => text.Replace("{{id}}", q.Id.ToString()).Replace("{{nome}}", q.Nome).Replace("{{servico}}", q.Servico);
     internal static IResult Outcome(ChangeResult result) => result switch
     {
         ChangeResult.Updated => Results.NoContent(),

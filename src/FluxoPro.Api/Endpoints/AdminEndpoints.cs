@@ -5,6 +5,7 @@ using FluxoPro.Api.Infrastructure;
 using FluxoPro.Api.Models;
 using FluxoPro.Api.Services;
 using Microsoft.AspNetCore.Authentication;
+using FluxoPro.Api.Services.ArtificialIntelligence;
 
 namespace FluxoPro.Api.Endpoints;
 
@@ -20,12 +21,24 @@ public static class AdminEndpoints
             var supplied = input.Password ?? "";
             if (supplied.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(expected)))
                 return Results.Unauthorized();
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "Administrador")], "Admin");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "Administrador"), new Claim(ClaimTypes.Role, "Admin")], "Admin");
             await context.SignInAsync("Admin", new ClaimsPrincipal(identity));
             return Results.NoContent();
         }).RequireRateLimiting("login");
 
-        var admin = app.MapGroup("/api/admin").RequireAuthorization().AddEndpointFilter(async (context, next) =>
+        app.MapGet("/api/admin/auth/providers", (IConfiguration config) => Results.Ok(new
+        {
+            google = Configured(config, "Google"),
+            microsoft = Configured(config, "Microsoft")
+        }));
+        app.MapGet("/api/admin/auth/{provider}", (string provider, IConfiguration config) =>
+        {
+            var scheme = provider.ToLowerInvariant() switch { "google" => "Google", "microsoft" => "Microsoft", _ => null };
+            if (scheme is null || !Configured(config, scheme)) return Results.NotFound();
+            return Results.Challenge(new Microsoft.AspNetCore.Authentication.AuthenticationProperties { RedirectUri = "/admin" }, [scheme]);
+        }).RequireRateLimiting("login");
+
+        var admin = app.MapGroup("/api/admin").RequireAuthorization("AdminAccess").AddEndpointFilter(async (context, next) =>
         {
             var req = context.HttpContext.Request;
             if (req.Method is "POST" or "PUT" or "PATCH" or "DELETE")
@@ -44,6 +57,27 @@ public static class AdminEndpoints
         {
             var quote = await db.Get(id);
             return quote is null ? Results.NotFound() : Results.Ok(new { quote, history = await db.History(id) });
+        });
+        admin.MapGet("/quotes/{id:guid}/ai", async (Guid id, QuoteRepository db, AiAnalysisRepository analyses) =>
+            await db.Get(id) is null ? Results.NotFound() : Results.Ok(await analyses.History(id)));
+        admin.MapGet("/ai/config", (IConfiguration config) => Results.Ok(new
+        {
+            enabled = config.GetValue("AI:Enabled", false),
+            provider = config["AI:Provider"] ?? "Simulated"
+        }));
+        admin.MapPost("/quotes/{id:guid}/ai/{kind}", async (Guid id, string kind,
+            HttpContext context, QuoteAnalysisService service, CancellationToken cancellationToken) =>
+        {
+            var user = context.User.FindFirst("fluxopro_user_id")?.Value ?? context.User.Identity?.Name ?? "admin";
+            var (suggestion, error) = await service.AnalyzeAsync(new(id, kind, user), cancellationToken);
+            if (suggestion is not null) return Results.Ok(suggestion);
+            return error switch
+            {
+                "Solicitação não encontrada." => Results.NotFound(),
+                "Tipo de análise inválido." => Results.BadRequest(new { erro = error }),
+                "Análise já solicitada para esta descrição." => Results.Conflict(new { erro = error }),
+                _ => Results.Problem(error, statusCode: 503)
+            };
         });
         admin.MapGet("/quotes/{id:guid}/pdf", async (Guid id, QuoteRepository db, PdfService pdf) =>
         {
@@ -76,6 +110,10 @@ public static class AdminEndpoints
     }
 
     private static bool ValidStatus(string? status) => string.IsNullOrWhiteSpace(status) || status is QuoteStatus.Received or QuoteStatus.Processing or QuoteStatus.Completed or QuoteStatus.Failed;
+    private static bool Configured(IConfiguration config, string provider) =>
+        !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientId"]) &&
+        !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientSecret"]) &&
+        (provider != "Microsoft" || !string.IsNullOrWhiteSpace(config["Authentication:Microsoft:TenantId"]));
     private static bool ValidSort(string? sort) => sort is null or "newest" or "oldest" or "value_desc" or "value_asc";
     private static string Csv(string value)
     {

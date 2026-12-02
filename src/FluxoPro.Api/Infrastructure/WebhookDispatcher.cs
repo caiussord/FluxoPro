@@ -1,8 +1,9 @@
 using FluxoPro.Api.Infrastructure;
+using FluxoPro.Api.Infrastructure.Automation;
 
 namespace FluxoPro.Api.Infrastructure;
 
-public sealed class WebhookDispatcher(QuoteRepository repository, IHttpClientFactory clients, IConfiguration config, ILogger<WebhookDispatcher> log) : BackgroundService
+public sealed class WebhookDispatcher(QuoteRepository repository, IAutomationService automation, ILogger<WebhookDispatcher> log) : BackgroundService
 {
     private readonly string _owner = Guid.NewGuid().ToString("N");
 
@@ -13,17 +14,13 @@ public sealed class WebhookDispatcher(QuoteRepository repository, IHttpClientFac
             try
             {
                 await repository.ExpireStale();
-                var secret = config["FLUXOPRO_N8N_WEBHOOK_KEY"];
-                if (Uri.TryCreate(config["FLUXOPRO_N8N_WEBHOOK_URL"], UriKind.Absolute, out var url) && !string.IsNullOrWhiteSpace(secret))
+                if (automation.Enabled)
                     foreach (var id in await repository.LeaseDue(_owner, 20))
                     {
                         try
                         {
-                            using var req = new HttpRequestMessage(HttpMethod.Post, url);
-                            req.Headers.Add("X-Webhook-Key", secret);
-                            req.Content = System.Net.Http.Json.JsonContent.Create(new { id, eventId = id });
-                            using var response = await clients.CreateClient("webhook").SendAsync(req, stop);
-                            await repository.DispatchResult(id, _owner, response.IsSuccessStatusCode, response.IsSuccessStatusCode ? null : $"Webhook HTTP {(int)response.StatusCode}");
+                            var accepted = await automation.DispatchAsync(id, stop);
+                            await repository.DispatchResult(id, _owner, accepted, accepted ? null : "Webhook recusado");
                         }
                         catch (Exception ex) when (!stop.IsCancellationRequested)
                         {
