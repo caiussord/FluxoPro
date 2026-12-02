@@ -3,6 +3,9 @@ using Microsoft.Data.Sqlite;
 
 namespace FluxoPro.Api.Infrastructure;
 
+public sealed record AiReservation(AiSuggestion Suggestion, string InputHash, int DailyLimit);
+public enum AiReservationResult { Created, Duplicate, LimitReached }
+
 public sealed class AiAnalysisRepository(IConfiguration configuration)
 {
     private readonly string _path = Path.GetFullPath(configuration["FLUXOPRO_DB_PATH"] ??
@@ -35,28 +38,40 @@ public sealed class AiAnalysisRepository(IConfiguration configuration)
         await command.ExecuteNonQueryAsync();
     }
 
-    public async Task<int> CountToday()
+    public async Task<AiReservationResult> Reserve(AiReservation reservation)
     {
-        using var db = Open(); using var command = db.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM ai_analyses WHERE created >= $today";
-        command.Parameters.AddWithValue("$today", DateTimeOffset.UtcNow.Date.ToString("yyyy-MM-dd"));
-        return Convert.ToInt32(await command.ExecuteScalarAsync());
-    }
+        using var db = Open(); using var transaction = db.BeginTransaction();
+        using var expire = db.CreateCommand(); expire.Transaction = transaction;
+        expire.CommandText = "UPDATE ai_analyses SET status='failed' WHERE status='processing' AND created < $cutoff";
+        expire.Parameters.AddWithValue("$cutoff", DateTimeOffset.UtcNow.AddMinutes(-5).ToString("O"));
+        await expire.ExecuteNonQueryAsync();
+        using var duplicate = db.CreateCommand(); duplicate.Transaction = transaction;
+        duplicate.CommandText = "SELECT COUNT(*) FROM ai_analyses WHERE quote_id=$quote AND kind=$kind AND input_hash=$hash AND status IN ('processing','completed')";
+        duplicate.Parameters.AddWithValue("$quote", reservation.Suggestion.QuoteId.ToString());
+        duplicate.Parameters.AddWithValue("$kind", reservation.Suggestion.Kind);
+        duplicate.Parameters.AddWithValue("$hash", reservation.InputHash);
+        if (Convert.ToInt32(await duplicate.ExecuteScalarAsync()) > 0) return AiReservationResult.Duplicate;
 
-    public async Task<bool> Reserve(AiSuggestion suggestion, string hash)
-    {
-        using var db = Open(); using var command = db.CreateCommand();
+        using var count = db.CreateCommand(); count.Transaction = transaction;
+        count.CommandText = "SELECT COUNT(*) FROM ai_analyses WHERE created >= $today";
+        count.Parameters.AddWithValue("$today", DateTimeOffset.UtcNow.Date.ToString("yyyy-MM-dd"));
+        if (Convert.ToInt32(await count.ExecuteScalarAsync()) >= reservation.DailyLimit)
+            return AiReservationResult.LimitReached;
+
+        using var command = db.CreateCommand(); command.Transaction = transaction;
         command.CommandText = """
             INSERT OR IGNORE INTO ai_analyses(id,quote_id,kind,input_hash,created,status,requested_by)
             VALUES($id,$quote,$kind,$hash,$created,'processing',$user)
             """;
-        command.Parameters.AddWithValue("$id", suggestion.Id.ToString());
-        command.Parameters.AddWithValue("$quote", suggestion.QuoteId.ToString());
-        command.Parameters.AddWithValue("$kind", suggestion.Kind);
-        command.Parameters.AddWithValue("$hash", hash);
-        command.Parameters.AddWithValue("$created", suggestion.CreatedAt.ToString("O"));
-        command.Parameters.AddWithValue("$user", suggestion.RequestedBy);
-        return await command.ExecuteNonQueryAsync() == 1;
+        command.Parameters.AddWithValue("$id", reservation.Suggestion.Id.ToString());
+        command.Parameters.AddWithValue("$quote", reservation.Suggestion.QuoteId.ToString());
+        command.Parameters.AddWithValue("$kind", reservation.Suggestion.Kind);
+        command.Parameters.AddWithValue("$hash", reservation.InputHash);
+        command.Parameters.AddWithValue("$created", reservation.Suggestion.CreatedAt.ToString("O"));
+        command.Parameters.AddWithValue("$user", reservation.Suggestion.RequestedBy);
+        var created = await command.ExecuteNonQueryAsync() == 1;
+        transaction.Commit();
+        return created ? AiReservationResult.Created : AiReservationResult.Duplicate;
     }
 
     public async Task Complete(AiSuggestion suggestion)

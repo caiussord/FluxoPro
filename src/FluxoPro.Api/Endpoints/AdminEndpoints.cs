@@ -51,7 +51,7 @@ public static class AdminEndpoints
         admin.MapGet("/quotes", async (string? search, string? status, string? sort, int? page, QuoteRepository db) =>
         {
             if (search?.Length > 100 || !ValidStatus(status) || !ValidSort(sort)) return Results.BadRequest(new { erro = "Filtro inválido." });
-            return Results.Ok(await db.Search(search, status, page ?? 1, 20, sort ?? "newest"));
+            return Results.Ok(await db.Search(new(search, status, page ?? 1, 20, sort ?? "newest")));
         });
         admin.MapGet("/quotes/{id:guid}", async (Guid id, QuoteRepository db) =>
         {
@@ -101,7 +101,7 @@ public static class AdminEndpoints
         admin.MapGet("/export.csv", async (string? search, string? status, string? sort, QuoteRepository db) =>
         {
             if (search?.Length > 100 || !ValidStatus(status) || !ValidSort(sort)) return Results.BadRequest(new { erro = "Filtro inválido." });
-            var quotes = (await db.Search(search, status, 1, 5000, sort ?? "newest")).Items;
+            var quotes = (await db.Search(new(search, status, 1, 5000, sort ?? "newest"))).Items;
             var csv = new StringBuilder("ID;Criado em;Nome;Email;Serviço;Quantidade;Valor estimado;Status\r\n");
             foreach (var q in quotes)
                 csv.AppendLine(string.Join(';', Csv(q.Id.ToString()), Csv(q.CriadoEm.ToString("O")), Csv(q.Nome), Csv(q.Email), Csv(q.Servico), q.Quantidade, q.ValorEstimado.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Csv(q.Status)));

@@ -20,12 +20,12 @@ public sealed class WebhookDispatcher(QuoteRepository repository, IAutomationSer
                         try
                         {
                             var accepted = await automation.DispatchAsync(id, stop);
-                            await repository.DispatchResult(id, _owner, accepted, accepted ? null : "Webhook recusado");
+                            await repository.DispatchResult(new(id, _owner, accepted, accepted ? null : "Webhook recusado"));
                         }
                         catch (Exception ex) when (!stop.IsCancellationRequested)
                         {
                             log.LogWarning("Webhook falhou para {Id}: {Type}", id, ex.GetType().Name);
-                            await repository.DispatchResult(id, _owner, false, ex.GetType().Name);
+                            await repository.DispatchResult(new(id, _owner, false, ex.GetType().Name));
                         }
                     }
             }
