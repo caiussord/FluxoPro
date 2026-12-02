@@ -26,7 +26,7 @@ Microsoft e Google usam middleware OpenID Connect e liberação exata de emissor
 
 ## 7. Testes e resultados
 
-Base: 11/11 testes. Evolução: 16/16 testes. Build sem erros ou avisos e JavaScript sintaticamente válido. Os testes verificam que a análise simulada não altera o pedido. A validação externa e critérios parciais constam na matriz, sem presumir aprovação acadêmica final.
+Base: 11/11 testes. Evolução: 18/18 testes. Build sem erros ou avisos e JavaScript sintaticamente válido. Os testes verificam que a análise simulada não altera o pedido e que os adaptadores geram os contratos HTTP esperados. A validação externa e critérios parciais constam na matriz, sem presumir aprovação acadêmica final.
 
 ## 8. Conclusão
 
