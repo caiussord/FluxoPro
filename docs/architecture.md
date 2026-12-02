@@ -12,6 +12,8 @@ flowchart LR
 
 A API está dividida em `Endpoints` (HTTP e autenticação), `Services` (validação e PDF), `Models` (contratos e estados) e `Infrastructure` (SQLite e dispatcher). O formulário e o painel são páginas estáticas da mesma origem.
 
+Na branch acadêmica, `Services/Authentication` valida a liberação de identidades externas, `Services/ArtificialIntelligence` reúne estratégias e provedores, `Infrastructure/AiAnalysisRepository` guarda sugestões e `Infrastructure/Automation` adapta o webhook n8n. Consulte o [diagrama atualizado](academic/04-arquitetura.md).
+
 ## Estados e histórico
 
 ```mermaid

@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|
 | Nomes significativos | Nomes de domínio em novos componentes | `Services/ArtificialIntelligence/*` | `QuoteAnalysisService`, `AiSuggestion` | Estratégias | Parcial |
 | Funções pequenas | HTTP n8n extraído | `Infrastructure/Automation/N8nAutomationAdapter.cs` | `DispatchAsync` | Webhook original | Parcial |
-| Máximo de dois parâmetros | `AnalysisCommand`, `AiProviderRequest` | `Services/ArtificialIntelligence/*` | Contratos de operação | IA simulada | Pendente no código legado e construtores novos |
+| Máximo de dois parâmetros | Commands de criação, busca, estado e despacho | `Infrastructure/QuoteRepository.cs` | Assinaturas `Create`, `Search`, `ChangeStatus`, `DispatchResult` | Fluxo original | Parcial: helper e construtores excedem |
 | Duplicação | Renderização única | `Services/EmailMessageBuilder.cs` | `Build` | Builder | Atendido no fluxo de e-mail |
 | Condicionais | Estado polimórfico | `Models/QuoteStates.cs` | `CanTransition` | State | Parcial |
 | Aninhamentos | Composição extraída de endpoint | `Endpoints/InternalEndpoints.cs` | `ToDictionary` | E-mail original | Parcial |
