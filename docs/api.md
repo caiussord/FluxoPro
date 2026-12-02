@@ -36,6 +36,8 @@ Para concluir, o PDF precisa ter sido gerado. Estados terminais não aceitam nov
 
 Abra `/admin`. Configure `FLUXOPRO_ADMIN_PASSWORD` com pelo menos 16 caracteres. O login cria cookie de sessão `HttpOnly` e `SameSite=Strict`, válido por oito horas. Requisições administrativas que alteram dados exigem `X-FluxoPro-Admin: 1`. O login é limitado por IP a cinco tentativas por cinco minutos por instância.
 
+A evolução acadêmica permite também login Microsoft ou Google quando as credenciais e uma identidade autorizada por emissor e assunto estão configuradas. `GET /api/admin/auth/providers` informa provedores disponíveis; `GET /api/admin/auth/google` e `/microsoft` iniciam o fluxo OIDC. O cookie administrativo exige papel `Admin`. O login por senha continua como modo de demonstração local.
+
 | Método | Rota | Resultado |
 |---|---|---|
 | POST | `/api/admin/login` | Inicia sessão com `{ "password": "..." }` |
@@ -44,6 +46,9 @@ Abra `/admin`. Configure `FLUXOPRO_ADMIN_PASSWORD` com pelo menos 16 caracteres.
 | GET | `/api/admin/overview` | Contagem por status |
 | GET | `/api/admin/quotes?search=&status=&sort=&page=` | Busca paginada, 20 por página |
 | GET | `/api/admin/quotes/{id}` | Pedido e histórico |
+| GET | `/api/admin/quotes/{id}/ai` | Histórico de sugestões de IA |
+| POST | `/api/admin/quotes/{id}/ai/{kind}` | Solicita sugestão; `kind`: `summary`, `classification`, `commercial`, `response` |
+| GET | `/api/admin/ai/config` | Estado e provedor de IA disponíveis |
 | GET | `/api/admin/quotes/{id}/pdf` | Gera e baixa uma cópia demonstrativa com os dados registrados, inclusive no estado `Recebida`; não altera status nem marca o PDF do workflow como gerado |
 | POST | `/api/admin/quotes/{id}/retry` | Reagenda falha anterior à geração do PDF |
 | GET | `/api/admin/services` | Serviços e preços |

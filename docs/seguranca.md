@@ -13,7 +13,9 @@ O FluxoPro é um projeto autoral de portfólio. Use dados fictícios no formulá
 
 ## Limites operacionais
 
-Os limites de requisição são locais a cada instância. A senha administrativa é compartilhada; não há usuários individuais nem autorização por papel. Para várias instâncias, cookies administrativos exigem um chaveiro ASP.NET Data Protection compartilhado. O SQLite é adequado à demonstração local, mas uma operação multi-instância pede revisão do banco e dos backups.
+Os limites de requisição são locais a cada instância. O login por senha administrativa ainda é compartilhado. O acesso federado possui liberação individual por identidade externa e política `Admin`, mas não há interface de gestão de usuários. Para várias instâncias, cookies administrativos exigem um chaveiro ASP.NET Data Protection compartilhado. O SQLite é adequado à demonstração local, mas uma operação multi-instância pede revisão do banco e dos backups.
+
+Na branch acadêmica, o login federado exige uma identidade liberada por emissor e identificador estável, e a política administrativa exige papel `Admin`. A senha compartilhada ainda existe quando configurada e continua sendo uma limitação do modo local. A análise de IA é opcional; a integração externa envia descrição, serviço, quantidade e valor ilustrativo, mas não nome, e-mail ou telefone. Resultados são sugestões para revisão e não comandam o workflow.
 
 O dispatcher e o endpoint `/iniciar` reduzem processamento duplicado. Eles não garantem entrega de e-mail exatamente uma vez: se o SMTP aceitar uma mensagem e a confirmação se perder, pode haver duplicidade. O workflow desativa a repetição automática dos nós de e-mail por esse motivo. Veja [a arquitetura](architecture.md) para os detalhes.
 

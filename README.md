@@ -68,5 +68,10 @@ O FluxoPro é uma demonstração autoral para apresentar uma solução de gestã
 - [Arquitetura e integração com n8n](docs/architecture.md)
 - [Referência da API](docs/api.md)
 - [Segurança e limites da demonstração](docs/seguranca.md)
+- [Evolução acadêmica: diagnóstico, padrões, testes e matriz](docs/academic/diagnostico-e-plano.md)
+
+## Evolução acadêmica
+
+A branch `academic/clean-code-design-patterns` acrescenta login federado Microsoft e Google para identidades explicitamente autorizadas e sugestões de IA no detalhe dos pedidos. A IA simulada funciona sem serviços pagos; a OpenAI e o SSO exigem credenciais externas. O formulário público, o cálculo determinístico, a API interna e o workflow n8n permanecem disponíveis. Para testar localmente, configure as variáveis de [.env.example](.env.example) e siga [instalação](docs/instalacao.md) e [integrações](docs/academic/05-integracoes.md). Consulte a [matriz de avaliação](docs/academic/08-matriz-de-avaliacao.md) para critérios ainda parciais ou pendentes.
 
 **Autor:** [caiussord](https://github.com/caiussord)
