@@ -15,7 +15,7 @@
 | Abstrações | Provedores intercambiáveis | `Program.cs` | DI | Estratégias | Atendido |
 | Responsabilidade única | Dispatcher/HTTP separados | `Infrastructure/WebhookDispatcher.cs` | Adapter | Webhook original | Parcial |
 | Padrão criacional | Builder de mensagem | `Services/EmailMessageBuilder.cs` | `Build` | Builder | Atendido |
-| Padrão estrutural | Adaptador n8n/OpenAI | `Infrastructure/Automation/*` | HTTP encapsulado | Webhook original | Parcial: externo pendente |
+| Padrão estrutural | Adaptador n8n/OpenAI | `Infrastructure/Automation/*` | HTTP encapsulado | `AdapterTests` | Parcial: externo pendente |
 | Padrão comportamental | State e Strategy | `Models/QuoteStates.cs` | Delegação | State, Strategies | Atendido |
 | Polimorfismo | Estratégias e provedor | `Services/ArtificialIntelligence/*` | Interfaces | Strategies | Atendido |
 | Código adaptável | Novo provedor via DI | `Program.cs` | Contratos | IA simulada | Parcial |

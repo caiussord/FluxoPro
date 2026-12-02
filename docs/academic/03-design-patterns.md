@@ -14,7 +14,7 @@ classDiagram
 
 ## Adapter — estrutural
 
-`N8nAutomationAdapter` traduz `DispatchAsync(quoteId)` para POST ao webhook, com `X-Webhook-Key` e corpo `{id,eventId}`. O dispatcher conhece apenas `IAutomationService`. `OpenAiProvider` traduz `AiProviderRequest` para Responses API com saída estruturada e traduz o resultado para `AiProviderResult`. Falhas externas não alteram preços nem estados. O teste de webhook existente cobre timeout e reentrega do repositório; a chamada real ao n8n e à OpenAI ainda requer validação externa.
+`N8nAutomationAdapter` traduz `DispatchAsync(quoteId)` para POST ao webhook, com `X-Webhook-Key` e corpo `{id,eventId}`. O dispatcher conhece apenas `IAutomationService`. `OpenAiProvider` traduz `AiProviderRequest` para Responses API com saída estruturada e traduz o resultado para `AiProviderResult`. Falhas externas não alteram preços nem estados. `AdapterTests` verifica contratos HTTP com handler simulado; o teste de webhook existente cobre timeout e reentrega do repositório. A chamada real ao n8n e à OpenAI ainda requer validação externa.
 
 ```mermaid
 classDiagram
