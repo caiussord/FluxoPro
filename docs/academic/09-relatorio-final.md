@@ -1,33 +1,65 @@
 # Relatório da evolução acadêmica
 
-## 1. Introdução e contextualização
+## 1. Introdução
 
-O FluxoPro é uma aplicação ASP.NET Core para receber e acompanhar solicitações de orçamento. A evolução buscou aplicar Clean Code, SOLID e padrões GoF, além de incorporar identidade federada e apoio de IA. O código original e seu histórico foram preservados em `main`; o trabalho está em `academic/clean-code-design-patterns`.
+Esta evolução aplica Clean Code, SOLID e padrões GoF ao FluxoPro, além de incorporar identidade federada e apoio de IA. O código original e seu histórico foram preservados em `main`; o trabalho está em `academic/clean-code-design-patterns`.
 
-## 2. Problema, solução e escopo
+## 2. Contextualização do projeto
 
-A solução original já calculava valores, guardava pedidos em SQLite, gerava PDF e integrava n8n. A senha compartilhada não distinguia administradores; não havia módulo de IA. A evolução mantém formulário público, SQLite, QuestPDF e workflow, acrescentando componentes opcionais. O estudo de caso detalha usuários e objetos de negócio.
+O FluxoPro é uma aplicação ASP.NET Core 10 para receber e acompanhar solicitações de orçamento, com formulário público, painel administrativo, SQLite, QuestPDF e automação n8n.
 
-## 3. Regras de negócio e arquitetura
+## 3. Problema e solução
 
-O cálculo permanece `preço unitário × quantidade`, gravado no pedido. Concluir requer PDF; reenviar falha exige PDF ainda não gerado. IA não altera preços, aprovações, estados ou envio de mensagens. O projeto segue em um assembly com responsabilidades separadas por pastas e contratos; a persistência ainda contém acoplamentos concretos.
+A senha compartilhada não distinguia administradores; a lógica HTTP do n8n estava no dispatcher; e não havia apoio de IA. Foram adicionados SSO com autorização explícita, adaptador de automação, sugestões de IA e histórico.
 
-## 4. Clean Code e SOLID
+## 4. Escopo
 
-O Builder elimina renderização repetida. O adaptador separa HTTP n8n da coordenação de despacho. As estratégias e provedores aplicam OCP e DIP localmente; State concentra transições. Permanecem funções grandes, construtores e métodos próprios com mais de dois parâmetros e o repositório central com várias responsabilidades. Logo, os critérios de Clean Code e SOLID estão parcialmente atendidos, conforme a matriz.
+O escopo interno inclui validação, cálculo, histórico, PDF e painel. O externo inclui n8n, Microsoft, Google e OpenAI opcional. O formulário público continua anônimo.
 
-## 5. Padrões GoF
+## 5. Regras de negócio
 
-Builder compõe mensagens; Adapter traduz a comunicação n8n e OpenAI; State governa transição e reenvio; Strategy diferencia quatro análises. Diagramas, justificativas e testes constam em `03-design-patterns.md`.
+O valor estimado é calculado por preço unitário e quantidade e fica gravado no pedido. Concluir requer PDF do workflow. Reenviar falha exige PDF ainda não gerado. A IA não altera preço, estado, aprovação ou envio de mensagens.
 
-## 6. Integrações
+## 6. Objetos de negócio
 
-Microsoft e Google usam middleware OpenID Connect e liberação exata de emissor e assunto. OpenAI é opcional; o provedor simulado permite execução sem custo. O n8n mantém chave interna e fluxo original. Não houve validação operacional com provedores externos por falta de credenciais.
+`Quote`, `ServiceItem`, `EmailTemplate`, `HistoryEntry` e `AiSuggestion` representam pedido, serviço, modelo de comunicação, histórico e análise. Identidades externas são associadas a um `UserId` administrativo interno na configuração.
 
-## 7. Testes e resultados
+## 7. Arquitetura
 
-Base: 11/11 testes. Evolução: 20/20 testes. Build sem erros ou avisos e JavaScript sintaticamente válido. Os testes verificam que a análise simulada não altera o pedido, que o limite diário é atômico, que timeout registra falha e que os adaptadores geram os contratos HTTP esperados. A validação externa e critérios parciais constam na matriz, sem presumir aprovação acadêmica final.
+O projeto permanece em um assembly organizado por `Endpoints`, `Models`, `Services` e `Infrastructure`. Contratos de IA e automação separam consumidores de adaptadores. Endpoints ainda dependem do `QuoteRepository` concreto; consulte `04-arquitetura.md`.
 
-## 8. Conclusão
+## 8. Aplicação de Clean Code
 
-A evolução melhora a separação de integrações e introduz recursos optativos mantendo o fluxo principal. Ainda são necessários refatoração do repositório, limite de dois parâmetros em todo código próprio, testes adicionais de falha/limite e validação real de SSO, OpenAI e n8n antes de declarar todos os critérios concluídos.
+Commands coesos reduziram parâmetros de criação, busca, alteração de estado e despacho. O Builder eliminou renderização repetida. Persistem funções extensas, o helper SQL e construtores com mais de dois parâmetros; o critério global continua parcial.
+
+## 9. Aplicação de SOLID
+
+Dispatcher e adaptador n8n têm responsabilidades distintas. Estratégias, provedores e automação usam interfaces, aplicando OCP e DIP localmente. `QuoteRepository` ainda concentra várias responsabilidades, de modo que SRP e DIP não estão completos.
+
+## 10. Padrões GoF
+
+Builder compõe mensagens, Adapter traduz n8n/OpenAI, State governa transição e reenvio, e Strategy diferencia quatro análises. Diagramas, justificativas e testes constam em `03-design-patterns.md`.
+
+## 11. Autenticação externa
+
+Microsoft e Google usam middleware OpenID Connect. O acesso exige emissor, assunto e usuário interno liberado; e-mail não autoriza. A política administrativa exige papel `Admin`. A senha compartilhada permanece como modo local. Faltam testes com contas reais.
+
+## 12. Inteligência artificial
+
+O módulo usa provedor simulado gratuito ou OpenAI opcional, quatro estratégias, histórico SQLite, limite diário transacional, deduplicação, timeout e sugestões editáveis. Nome, e-mail e telefone não são montados no prompt. Não houve chamada real à OpenAI.
+
+## 13. Integração n8n
+
+`N8nAutomationAdapter` encapsula POST, cabeçalho de autenticação e corpo do evento. O dispatcher conserva reserva, tentativas e histórico. O workflow versionado não foi alterado; a limitação de entrega de e-mail exatamente uma vez persiste.
+
+## 14. Testes automatizados
+
+O estado inicial tinha 11 testes aprovados. A evolução tem 20/20 testes aprovados em Release. Os novos casos cobrem autorização, estado, Builder, Strategies, análise simulada, limite concorrente, timeout e contratos HTTP simulados, sem chamadas pagas.
+
+## 15. Resultados
+
+`dotnet build` concluiu sem avisos ou erros; `node --check` validou os scripts; o JSON do workflow foi analisado. A matriz `08-matriz-de-avaliacao.md` indica critérios atendidos, parciais e pendentes.
+
+## 16. Conclusão
+
+A evolução acrescenta integrações opcionais e melhora a separação de responsabilidades preservando o fluxo principal. Antes de declarar todos os critérios acadêmicos concluídos, faltam refatorar responsabilidades remanescentes do repositório, cumprir o limite de dois parâmetros em todo código próprio e validar SSO, OpenAI e n8n externamente.
