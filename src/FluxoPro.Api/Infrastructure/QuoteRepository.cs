@@ -282,7 +282,7 @@ public sealed class QuoteRepository
         using var db = Open(); using var tx = db.BeginTransaction();
         using var find = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString()));
         using var r = await find.ExecuteReaderAsync(); if (!await r.ReadAsync()) return ChangeResult.NotFound;
-        var allowed = r.GetString(0) == QuoteStatus.Failed && r.GetInt32(1) == 0; r.Close(); if (!allowed) return ChangeResult.Conflict;
+        var allowed = QuoteStates.For(r.GetString(0)).CanRetry(r.GetInt32(1) == 1); r.Close(); if (!allowed) return ChangeResult.Conflict;
         using var cmd = Command(db, "UPDATE quotes SET status='Recebida',attempts=0,next_dispatch=$now,last_error=NULL,updated=$now,lease_owner=NULL,lease_until=NULL WHERE id=$id AND status='Falha' AND pdf_generated=0", tx,
             ("$id", id.ToString()), ("$now", DateTimeOffset.UtcNow.ToString("O")));
         if (await cmd.ExecuteNonQueryAsync() != 1) return ChangeResult.Conflict;
