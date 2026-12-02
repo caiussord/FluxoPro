@@ -21,6 +21,8 @@ dotnet run --project src/FluxoPro.Api --urls http://127.0.0.1:5187
 
 Abra `http://127.0.0.1:5187` para o formulário e `http://127.0.0.1:5187/admin` para o painel. Nesse modo, pedidos aparecem no painel, mas não geram e-mail. A API cria o SQLite no diretório da aplicação; defina `FLUXOPRO_DB_PATH` para usar outro local. Faça backup antes de atualizar um banco cujos dados queira conservar.
 
+Para demonstrar as sugestões de IA sem custo externo, defina `$env:AI__Enabled = 'true'` e `$env:AI__Provider = 'Simulated'` antes de iniciar a API. Abra um pedido no painel e use a seção **Inteligência Artificial**. Para SSO e OpenAI, configure os campos de `.env.example` e siga [integrações acadêmicas](academic/05-integracoes.md); os callbacks dos provedores exigem HTTPS. Não coloque credenciais no repositório.
+
 Os serviços iniciais têm preços ilustrativos por unidade: Site institucional (R$ 800), Landing page (R$ 500) e Automação simples (R$ 350). O painel pode alterar os preços dos pedidos futuros; pedidos antigos preservam o valor registrado.
 
 ## Configurar n8n e Mailpit
