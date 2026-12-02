@@ -20,12 +20,12 @@ public sealed class QuoteAnalysisService(QuoteRepository quotes, AiAnalysisRepos
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Input)));
         var existing = (await analyses.History(quote.Id)).FirstOrDefault(item => item.Kind == command.Kind && item.Status == "completed");
         if (existing is not null) return (existing, null);
-        if (await analyses.CountToday() >= Math.Clamp(configuration.GetValue("AI:DailyLimit", 20), 1, 1000))
-            return (null, "Limite diário de análises atingido.");
-
         var pending = new AiSuggestion(Guid.NewGuid(), quote.Id, command.Kind, "", "", "",
             DateTimeOffset.UtcNow, "processing", command.RequestedBy);
-        if (!await analyses.Reserve(pending, hash)) return (null, "Análise já solicitada para esta descrição.");
+        var limit = Math.Clamp(configuration.GetValue("AI:DailyLimit", 20), 1, 1000);
+        var reservation = await analyses.Reserve(new AiReservation(pending, hash, limit));
+        if (reservation == AiReservationResult.Duplicate) return (null, "Análise já solicitada para esta descrição.");
+        if (reservation == AiReservationResult.LimitReached) return (null, "Limite diário de análises atingido.");
         try
         {
             var result = await provider.AnalyzeAsync(request, cancellationToken);

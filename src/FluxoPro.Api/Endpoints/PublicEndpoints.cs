@@ -23,7 +23,7 @@ public static class PublicEndpoints
                 return Results.BadRequest(new { erro = "Envie Idempotency-Key de 8 a 128 caracteres." });
             var clean = input with { Nome = input.Nome.Trim(), Email = input.Email.Trim().ToLowerInvariant(), Telefone = input.Telefone?.Trim(), Servico = input.Servico.Trim(), Descricao = input.Descricao.Trim() };
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(clean))));
-            var (quote, conflict, existing) = await db.Create(clean, key, hash, prices[clean.Servico]);
+            var (quote, conflict, existing) = await db.Create(new(clean, key, hash, prices[clean.Servico]));
             if (conflict) return Results.Conflict(new { erro = "Chave de idempotência já usada com outros dados." });
             return Results.Json(new { quote!.Id, quote.Status, quote.CriadoEm, quote.ValorEstimado }, statusCode: existing ? 200 : 201);
         }).RequireRateLimiting("public");

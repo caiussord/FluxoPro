@@ -7,8 +7,6 @@ public static class QuoteStatus
     public const string Completed = "Concluída";
     public const string Failed = "Falha";
 
-    public static bool CanTransition(string current, string next, bool pdfGenerated) =>
-        QuoteStates.For(current).CanTransition(next, pdfGenerated);
 }
 
 public sealed record CreateQuote(string Nome, string Email, string? Telefone, string Servico, string Descricao, int Quantidade, bool Consentimento);

@@ -14,7 +14,7 @@ public static class InternalEndpoints
             var config = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
             return InternalAuth.Allowed(request, config) ? await next(context) : Results.Unauthorized();
         });
-        routes.MapGet("/solicitacoes", async (QuoteRepository db) => Results.Ok((await db.Search(null, null, 1, 100)).Items));
+        routes.MapGet("/solicitacoes", async (QuoteRepository db) => Results.Ok((await db.Search(new(null, null, 1, 100))).Items));
         routes.MapGet("/solicitacoes/{id:guid}", async (Guid id, QuoteRepository db) => await db.Get(id) is { } quote ? Results.Ok(quote) : Results.NotFound());
         routes.MapPost("/solicitacoes/{id:guid}/iniciar", async (Guid id, QuoteRepository db) => Outcome(await db.Claim(id)));
         routes.MapPost("/solicitacoes/{id:guid}/gerar-pdf", async (Guid id, QuoteRepository db, PdfService pdf) =>
@@ -29,7 +29,7 @@ public static class InternalEndpoints
         routes.MapPatch("/solicitacoes/{id:guid}/status", async (Guid id, StatusInput input, QuoteRepository db) =>
         {
             if (input.Status is not (QuoteStatus.Completed or QuoteStatus.Failed)) return Results.BadRequest(new { erro = "Status inválido para o workflow." });
-            return Outcome(await db.ChangeStatus(id, input.Status, input.Erro, "n8n"));
+            return Outcome(await db.ChangeStatus(new(id, input.Status, input.Erro, "n8n")));
         });
         routes.MapGet("/solicitacoes/{id:guid}/mensagens", async (Guid id, QuoteRepository db) =>
         {
