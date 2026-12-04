@@ -34,6 +34,20 @@ public sealed class AdapterTests
         Assert.Equal(id.ToString(), payload.RootElement.GetProperty("eventId").GetString());
     }
 
+    [Fact]
+    public async Task N8nAdapterReturnsFailureForRejectedWebhook()
+    {
+        var client = new HttpClient(new FakeHandler(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))));
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FLUXOPRO_N8N_WEBHOOK_URL"] = "https://example.test/webhook",
+            ["FLUXOPRO_N8N_WEBHOOK_KEY"] = "example-secret"
+        }).Build();
+        var adapter = new N8nAutomationAdapter(new FakeFactory(client), configuration);
+        Assert.False(await adapter.DispatchAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
     private sealed class FakeFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;

@@ -76,6 +76,6 @@ dotnet test FluxoPro.slnx
 
 ## Evolução acadêmica
 
-A branch `academic/clean-code-design-patterns` acrescenta login federado Microsoft e Google para identidades explicitamente autorizadas, separa a comunicação com n8n e organiza a construção dos documentos de orçamento. O formulário público, o cálculo determinístico, a API interna e o workflow n8n permanecem disponíveis. Os padrões aplicados são Builder para documentos, Adapter para n8n e State para os estados de orçamento. A validação real do SSO depende de credenciais dos provedores; o código ainda tem pontos de Clean Code e SOLID a melhorar.
+A branch `codex/fluxopro-refactor` acrescenta login federado Google para identidades explicitamente autorizadas, separa a comunicação com n8n e organiza a construção dos documentos de orçamento. O formulário público, o cálculo determinístico, a API interna e o workflow n8n permanecem disponíveis. Os padrões aplicados são Builder para documentos, Adapter para n8n e State para os estados de orçamento. O login Google foi validado localmente com uma conta autorizada e outra recusada; as credenciais permanecem fora do repositório. O código ainda tem pontos de Clean Code e SOLID a melhorar.
 
 **Autor:** [caiussord](https://github.com/caiussord)
