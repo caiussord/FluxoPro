@@ -18,14 +18,19 @@ public sealed class ExternalIdentityAuthorizer(
         var userId = authorizedIdentity?["UserId"];
         if (string.IsNullOrWhiteSpace(userId) || principal?.Identity is not ClaimsIdentity identity)
         {
-            if (configuration.GetValue<bool>("Authentication:Diagnostics:LogDeniedIdentity") &&
-                string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase))
-                logger?.LogWarning("Identidade federada negada: Issuer={Issuer}; Subject={Subject}", issuer, subject);
+            LogDeniedIdentity(issuer, subject);
             return false;
         }
 
         identity.AddClaim(new Claim(ClaimTypes.Role, "Admin"));
         identity.AddClaim(new Claim("fluxopro_user_id", userId));
         return true;
+    }
+
+    private void LogDeniedIdentity(string issuer, string subject)
+    {
+        if (!configuration.GetValue<bool>("Authentication:Diagnostics:LogDeniedIdentity")) return;
+        if (!string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase)) return;
+        logger?.LogWarning("Identidade federada negada: Issuer={Issuer}; Subject={Subject}", issuer, subject);
     }
 }

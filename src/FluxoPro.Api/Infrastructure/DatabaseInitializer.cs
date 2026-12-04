@@ -50,18 +50,23 @@ public sealed class DatabaseInitializer(SqliteDatabase database, IConfiguration 
 
     private static async Task AddLeaseColumns(SqliteConnection connection)
     {
-        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var command = Command(connection, new("PRAGMA table_info(quotes)")))
-        using (var reader = await command.ExecuteReaderAsync())
-            while (await reader.ReadAsync())
-                columns.Add(reader.GetString(1));
-
+        var columns = await ReadQuoteColumns(connection);
         foreach (var column in new[] { "lease_owner", "lease_until" })
         {
             if (columns.Contains(column)) continue;
             using var command = Command(connection, new($"ALTER TABLE quotes ADD COLUMN {column} TEXT"));
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task<HashSet<string>> ReadQuoteColumns(SqliteConnection connection)
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var command = Command(connection, new("PRAGMA table_info(quotes)"));
+        using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            columns.Add(reader.GetString(1));
+        return columns;
     }
 
     private static async Task CreateIndexes(SqliteConnection connection)

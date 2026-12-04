@@ -270,6 +270,63 @@ public class FluxoProTests
     }
 
     [Fact]
+    public async Task StaleProcessingExpiresOnlyThroughAllowedStateTransition()
+    {
+        var path = TempDb();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["FLUXOPRO_DB_PATH"] = path }).Build();
+        var database = new SqliteDatabase(config);
+        var quotes = new QuoteRepository(database);
+        var processing = new QuoteProcessingRepository(database);
+        await new DatabaseInitializer(database, config).Initialize();
+
+        var stale = (await quotes.Create(new(Sample(), "stale-quote-001", "stale", 500m))).quote!;
+        var fresh = (await quotes.Create(new(Sample(), "fresh-quote-001", "fresh", 500m))).quote!;
+        Assert.Equal(ChangeResult.Updated, await processing.Claim(stale.Id));
+        Assert.Equal(ChangeResult.Updated, await processing.Claim(fresh.Id));
+        Assert.True(QuoteStates.ForStatus(QuoteStatus.Processing).CanTransition(QuoteStatus.Failed, false));
+
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE quotes SET updated=$old WHERE id=$id";
+            command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddMinutes(-31).ToString("O"));
+            command.Parameters.AddWithValue("$id", stale.Id.ToString());
+            command.ExecuteNonQuery();
+        }
+
+        await processing.ExpireStale();
+        Assert.Equal(QuoteStatus.Failed, (await quotes.Get(stale.Id))!.Status);
+        Assert.Equal(QuoteStatus.Processing, (await quotes.Get(fresh.Id))!.Status);
+        var history = await quotes.History(stale.Id);
+        Assert.Equal(3, history.Count);
+        Assert.Equal(QuoteStatus.Processing, history[^1].De);
+        Assert.Equal(QuoteStatus.Failed, history[^1].Para);
+        await processing.ExpireStale();
+        Assert.Equal(3, (await quotes.History(stale.Id)).Count);
+    }
+
+    [Fact]
+    public async Task DispatchResultCannotChangeQuoteAfterProcessingStarts()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["FLUXOPRO_DB_PATH"] = TempDb() }).Build();
+        var database = new SqliteDatabase(config);
+        var quotes = new QuoteRepository(database);
+        var processing = new QuoteProcessingRepository(database);
+        await new DatabaseInitializer(database, config).Initialize();
+        var quote = (await quotes.Create(new(Sample(), "dispatch-state-001", "dispatch-state", 500m))).quote!;
+        Assert.Single(await processing.LeaseDue("worker-a", 1));
+        Assert.Equal(ChangeResult.Updated, await processing.Claim(quote.Id));
+
+        await processing.DispatchResult(new(quote.Id, "worker-a", false, "late response"));
+
+        Assert.Equal(QuoteStatus.Processing, (await quotes.Get(quote.Id))!.Status);
+        Assert.Equal(2, (await quotes.History(quote.Id)).Count);
+    }
+
+    [Fact]
     public async Task OnlyOneInstanceCanLeaseTheSamePendingQuote()
     {
         var path = TempDb(); var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
