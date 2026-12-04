@@ -74,10 +74,12 @@ dotnet build FluxoPro.slnx
 dotnet test FluxoPro.slnx
 ```
 
-## Evolução acadêmica
+## Arquitetura e qualidade de código
 
-O projeto demonstra Clean Code, SRP, DIP e os padrões Builder, Adapter e State. O acesso federado usa somente Google para identidades explicitamente autorizadas. A automação usa n8n; as credenciais ficam fora do repositório.
+A aplicação separa endpoints, serviços, regras de negócio e infraestrutura. Essa organização, com injeção de dependências e interfaces nas integrações externas, reduz o acoplamento e facilita a manutenção. O código aplica práticas de Clean Code e princípios SOLID, além dos padrões Builder na construção de documentos e mensagens, Adapter na comunicação com o n8n e State nas regras de transição dos pedidos.
 
-Documentação: [estudo de caso](docs/academic/00-estudo-de-caso.md), [Clean Code](docs/academic/01-clean-code.md), [SOLID](docs/academic/02-solid.md), [padrões de projeto](docs/academic/03-design-patterns.md), [arquitetura e integrações](docs/academic/04-arquitetura-integracoes.md), [testes](docs/academic/05-testes.md), [matriz de avaliação](docs/academic/06-matriz-de-avaliacao.md) e [relatório final](docs/academic/07-relatorio-final.md).
+O painel oferece autenticação federada com Google OpenID Connect para identidades autorizadas. No processamento, chaves de idempotência evitam pedidos duplicados, enquanto leases e transações no SQLite controlam a concorrência. O histórico de estados permite rastrear cada solicitação.
+
+Os testes automatizados usam xUnit. A integração contínua com GitHub Actions restaura e compila a solução, executa os testes e valida os scripts JavaScript e o workflow do n8n.
 
 **Autor:** [caiussord](https://github.com/caiussord)
