@@ -2,7 +2,9 @@ using System.Security.Claims;
 
 namespace FluxoPro.Api.Services.Authentication;
 
-public sealed class ExternalIdentityAuthorizer(IConfiguration configuration)
+public sealed class ExternalIdentityAuthorizer(
+    IConfiguration configuration,
+    ILogger<ExternalIdentityAuthorizer>? logger = null)
 {
     public bool Authorize(ClaimsPrincipal? principal, string issuer)
     {
@@ -14,7 +16,13 @@ public sealed class ExternalIdentityAuthorizer(IConfiguration configuration)
             string.Equals(identity["Issuer"], issuer, StringComparison.Ordinal) &&
             string.Equals(identity["Subject"], subject, StringComparison.Ordinal));
         var userId = authorizedIdentity?["UserId"];
-        if (string.IsNullOrWhiteSpace(userId) || principal?.Identity is not ClaimsIdentity identity) return false;
+        if (string.IsNullOrWhiteSpace(userId) || principal?.Identity is not ClaimsIdentity identity)
+        {
+            if (configuration.GetValue<bool>("Authentication:Diagnostics:LogDeniedIdentity") &&
+                string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase))
+                logger?.LogWarning("Identidade federada negada: Issuer={Issuer}; Subject={Subject}", issuer, subject);
+            return false;
+        }
 
         identity.AddClaim(new Claim(ClaimTypes.Role, "Admin"));
         identity.AddClaim(new Claim("fluxopro_user_id", userId));

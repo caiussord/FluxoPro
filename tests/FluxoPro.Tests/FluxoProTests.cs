@@ -30,8 +30,8 @@ public class FluxoProTests
         var now = DateTimeOffset.UtcNow;
         var quote = new Quote(Guid.NewGuid(), "<script>alert(1)</script>", "demo@example.com", null,
             "Landing page", "Projeto fictício", 2, 1000m, QuoteStatus.Processing, now, now, true, null);
-        var html = EmailComposer.Html(quote, "Olá, <script>alert(1)</script>.", false);
-        var text = EmailComposer.Text(quote, "Olá, pessoa de teste.", false);
+        var html = EmailComposer.ComposeHtml(new(quote, "Olá, <script>alert(1)</script>.", false));
+        var text = EmailComposer.ComposeText(new(quote, "Olá, pessoa de teste.", false));
         Assert.Contains("&lt;script&gt;", html);
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("R$ 1.000,00", html);
@@ -196,8 +196,11 @@ public class FluxoProTests
     {
         var path = TempDb();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
-        var repository = new QuoteRepository(config); await repository.Initialize();
-        Assert.True(await repository.UpdateTemplate("cliente", new TemplateUpdate("Assunto personalizado", "Mensagem personalizada para o cliente.")));
+        var database = new SqliteDatabase(config);
+        var initializer = new DatabaseInitializer(database, config);
+        var templatesRepository = new EmailTemplateRepository(database);
+        await initializer.Initialize();
+        Assert.True(await templatesRepository.UpdateTemplate("cliente", new TemplateUpdate("Assunto personalizado", "Mensagem personalizada para o cliente.")));
         using (var db = new SqliteConnection($"Data Source={path}"))
         {
             db.Open(); using var cmd = db.CreateCommand();
@@ -205,10 +208,10 @@ public class FluxoProTests
             cmd.Parameters.AddWithValue("$old", "Nova solicitação demonstrativa de {{nome}}. Consulte a API para detalhes.");
             cmd.ExecuteNonQuery();
         }
-        await repository.Initialize();
-        var templates = await repository.Templates();
+        await initializer.Initialize();
+        var templates = await templatesRepository.Templates();
         Assert.Equal("Mensagem personalizada para o cliente.", templates.Single(t => t.Chave == "cliente").Corpo);
-        Assert.Equal(QuoteRepository.DefaultTemplates[1].Corpo, templates.Single(t => t.Chave == "equipe").Corpo);
+        Assert.Equal(EmailTemplateRepository.DefaultTemplates[1].Corpo, templates.Single(t => t.Chave == "equipe").Corpo);
     }
 
     [Fact]
@@ -237,39 +240,47 @@ public class FluxoProTests
     public async Task WebhookTimeoutCanRetryAndAcceptedWebhookMustStartProcessing()
     {
         var path = TempDb(); var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
-        var repository = new QuoteRepository(config); await repository.Initialize();
+        var database = new SqliteDatabase(config);
+        var repository = new QuoteRepository(database);
+        var processing = new QuoteProcessingRepository(database);
+        await new DatabaseInitializer(database, config).Initialize();
         var quote = (await repository.Create(new(Sample(), "webhook-retry-001", "hash", 500m))).quote!;
-        Assert.Single(await repository.LeaseDue("worker-a", 1));
-        await repository.DispatchResult(new(quote.Id, "worker-a", false, "TaskCanceledException"));
+        Assert.Single(await processing.LeaseDue("worker-a", 1));
+        await processing.DispatchResult(new(quote.Id, "worker-a", false, "TaskCanceledException"));
+        Assert.Equal("TaskCanceledException", (await repository.Get(quote.Id))!.UltimoErro);
         MakeDispatchDue(path, quote.Id);
-        Assert.Single(await repository.LeaseDue("worker-b", 1));
-        await repository.DispatchResult(new(quote.Id, "worker-b", true, null));
+        Assert.Single(await processing.LeaseDue("worker-b", 1));
+        await processing.DispatchResult(new(quote.Id, "worker-b", true, null));
         Assert.Equal(QuoteStatus.Received, (await repository.Get(quote.Id))!.Status);
-        Assert.Equal(ChangeResult.Updated, await repository.Claim(quote.Id));
+        Assert.Equal(ChangeResult.Updated, await processing.Claim(quote.Id));
         MakeDispatchDue(path, quote.Id);
-        Assert.Empty(await repository.LeaseDue("worker-c", 1));
+        Assert.Empty(await processing.LeaseDue("worker-c", 1));
 
         var unclaimed = (await repository.Create(new(Sample(), "webhook-unclaimed-001", "hash2", 500m))).quote!;
         for (var attempt = 1; attempt <= 5; attempt++)
         {
             MakeDispatchDue(path, unclaimed.Id);
-            Assert.Single(await repository.LeaseDue($"worker-{attempt}", 1));
-            await repository.DispatchResult(new(unclaimed.Id, $"worker-{attempt}", true, null));
+            Assert.Single(await processing.LeaseDue($"worker-{attempt}", 1));
+            await processing.DispatchResult(new(unclaimed.Id, $"worker-{attempt}", true, null));
         }
         Assert.Equal(QuoteStatus.Failed, (await repository.Get(unclaimed.Id))!.Status);
+        Assert.Equal("Webhook aceito sem início do processamento", (await repository.Get(unclaimed.Id))!.UltimoErro);
         Assert.Contains((await repository.History(unclaimed.Id)), entry => entry.Para == QuoteStatus.Failed);
-        Assert.Empty(await repository.LeaseDue("worker-last", 1));
+        Assert.Empty(await processing.LeaseDue("worker-last", 1));
     }
 
     [Fact]
     public async Task OnlyOneInstanceCanLeaseTheSamePendingQuote()
     {
         var path = TempDb(); var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
-        var first = new QuoteRepository(config); var second = new QuoteRepository(config);
-        await first.Initialize();
+        var database = new SqliteDatabase(config);
+        var first = new QuoteRepository(database);
+        var firstProcessor = new QuoteProcessingRepository(database);
+        var secondProcessor = new QuoteProcessingRepository(database);
+        await new DatabaseInitializer(database, config).Initialize();
         var created = await first.Create(new(Sample(), "concurrent-001", "hash", 500m));
         Assert.NotNull(created.quote);
-        var results = await Task.WhenAll(first.LeaseDue("worker-a", 10), second.LeaseDue("worker-b", 10));
+        var results = await Task.WhenAll(firstProcessor.LeaseDue("worker-a", 10), secondProcessor.LeaseDue("worker-b", 10));
         Assert.Single(results.SelectMany(ids => ids));
         Assert.Equal(created.quote.Id, results.SelectMany(ids => ids).Single());
     }
@@ -285,8 +296,9 @@ public class FluxoProTests
             cmd.ExecuteNonQuery();
         }
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
-        var repository = new QuoteRepository(config);
-        await repository.Initialize();
+        var database = new SqliteDatabase(config);
+        var repository = new QuoteRepository(database);
+        await new DatabaseInitializer(database, config).Initialize();
         var created = await repository.Create(new(Sample(), "migrated-001", "hash", 500m));
         Assert.NotNull(created.quote);
         Assert.Single(await repository.History(created.quote.Id));
