@@ -13,6 +13,15 @@ node_modules/
 # Documentação Markdown local; o README principal permanece versionado
 *.md
 !/README.md
+!/docs/academic/
+!/docs/academic/00-estudo-de-caso.md
+!/docs/academic/01-clean-code.md
+!/docs/academic/02-solid.md
+!/docs/academic/03-design-patterns.md
+!/docs/academic/04-arquitetura-integracoes.md
+!/docs/academic/05-testes.md
+!/docs/academic/06-matriz-de-avaliacao.md
+!/docs/academic/07-relatorio-final.md
 
 # Planejamento e notas locais (não fazem parte do portfólio público)
 /PROJETO_02_FLUXOPRO_AUTOMACAO.md

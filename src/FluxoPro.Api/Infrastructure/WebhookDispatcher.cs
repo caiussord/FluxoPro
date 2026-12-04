@@ -7,6 +7,8 @@ public sealed class WebhookDispatcher(
     IAutomationService automation,
     ILogger<WebhookDispatcher> logger) : BackgroundService
 {
+    private const int DispatchBatchSize = 20;
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
     private readonly string _owner = Guid.NewGuid().ToString("N");
 
     protected override async Task ExecuteAsync(CancellationToken cancellationToken)
@@ -21,7 +23,7 @@ public sealed class WebhookDispatcher(
             {
                 logger.LogError("Dispatcher interrompido nesta rodada: {Type}", exception.GetType().Name);
             }
-            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+            await Task.Delay(PollInterval, cancellationToken);
         }
     }
 
@@ -30,7 +32,7 @@ public sealed class WebhookDispatcher(
         await queue.ExpireStale();
         if (!automation.Enabled) return;
 
-        foreach (var id in await queue.LeaseDue(_owner, 20))
+        foreach (var id in await queue.LeaseDue(_owner, DispatchBatchSize))
             await DispatchOne(id, cancellationToken);
     }
 

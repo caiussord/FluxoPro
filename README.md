@@ -76,6 +76,8 @@ dotnet test FluxoPro.slnx
 
 ## Evolução acadêmica
 
-A branch `codex/fluxopro-refactor` acrescenta login federado Google para identidades explicitamente autorizadas, separa a comunicação com n8n e organiza a construção dos documentos de orçamento. O formulário público, o cálculo determinístico, a API interna e o workflow n8n permanecem disponíveis. Os padrões aplicados são Builder para documentos, Adapter para n8n e State para os estados de orçamento. O login Google foi validado localmente com uma conta autorizada e outra recusada; as credenciais permanecem fora do repositório. O código ainda tem pontos de Clean Code e SOLID a melhorar.
+O projeto demonstra Clean Code, SRP, DIP e os padrões Builder, Adapter e State. O acesso federado usa somente Google para identidades explicitamente autorizadas. A automação usa n8n; as credenciais ficam fora do repositório.
+
+Documentação: [estudo de caso](docs/academic/00-estudo-de-caso.md), [Clean Code](docs/academic/01-clean-code.md), [SOLID](docs/academic/02-solid.md), [padrões de projeto](docs/academic/03-design-patterns.md), [arquitetura e integrações](docs/academic/04-arquitetura-integracoes.md), [testes](docs/academic/05-testes.md), [matriz de avaliação](docs/academic/06-matriz-de-avaliacao.md) e [relatório final](docs/academic/07-relatorio-final.md).
 
 **Autor:** [caiussord](https://github.com/caiussord)

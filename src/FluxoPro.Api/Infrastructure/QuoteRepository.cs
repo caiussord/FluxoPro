@@ -95,13 +95,17 @@ public sealed class QuoteRepository
 
     private const string SearchFilter = "WHERE ($status IS NULL OR status=$status) AND ($search IS NULL OR name LIKE $pattern OR email LIKE $pattern OR service LIKE $pattern OR id LIKE $pattern)";
 
+    private static (string Name, object? Value)[] SearchParameters(QuoteSearch query) =>
+    [
+        ("$status", string.IsNullOrWhiteSpace(query.Status) ? null : query.Status),
+        ("$search", string.IsNullOrWhiteSpace(query.Search) ? null : query.Search),
+        ("$pattern", "%" + query.Search + "%")
+    ];
+
     private static async Task<int> CountMatches(SqliteConnection connection, QuoteSearch query)
     {
         using var command = Command(connection, new(
-            "SELECT COUNT(*) FROM quotes " + SearchFilter, null,
-            ("$status", string.IsNullOrWhiteSpace(query.Status) ? null : query.Status),
-            ("$search", string.IsNullOrWhiteSpace(query.Search) ? null : query.Search),
-            ("$pattern", "%" + query.Search + "%")));
+            "SELECT COUNT(*) FROM quotes " + SearchFilter, null, SearchParameters(query)));
         return Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
@@ -116,10 +120,8 @@ public sealed class QuoteRepository
         };
         using var command = Command(connection, new(
             $"SELECT {QuoteColumns} FROM quotes {SearchFilter} ORDER BY {order} LIMIT $limit OFFSET $offset", null,
-            ("$status", string.IsNullOrWhiteSpace(query.Status) ? null : query.Status),
-            ("$search", string.IsNullOrWhiteSpace(query.Search) ? null : query.Search),
-            ("$pattern", "%" + query.Search + "%"),
-            ("$limit", query.PageSize), ("$offset", (query.Page - 1) * query.PageSize)));
+            [..SearchParameters(query),
+                ("$limit", query.PageSize), ("$offset", (query.Page - 1) * query.PageSize)]));
         using var reader = await command.ExecuteReaderAsync();
         var items = new List<Quote>();
         while (await reader.ReadAsync())
