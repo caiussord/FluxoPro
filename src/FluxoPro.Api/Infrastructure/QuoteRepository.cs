@@ -217,7 +217,7 @@ public sealed class QuoteRepository
         using (var find = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString())))
         using (var r = await find.ExecuteReaderAsync())
         { if (!await r.ReadAsync()) return ChangeResult.NotFound; current = r.GetString(0); pdf = r.GetInt32(1) == 1; }
-        if (!QuoteStates.For(current).CanTransition(next, pdf)) return ChangeResult.Conflict;
+        if (!QuoteStates.ForStatus(current).CanTransition(next, pdf)) return ChangeResult.Conflict;
         using (var update = Command(db, "UPDATE quotes SET status=$next,last_error=$error,updated=$now,next_dispatch=NULL,lease_owner=NULL,lease_until=NULL WHERE id=$id AND status=$current", tx,
             ("$id", id.ToString()), ("$current", current), ("$next", next), ("$error", error?[..Math.Min(error.Length, 300)]), ("$now", DateTimeOffset.UtcNow.ToString("O"))))
             if (await update.ExecuteNonQueryAsync() != 1) return ChangeResult.Conflict;
@@ -296,7 +296,7 @@ public sealed class QuoteRepository
         using var db = Open(); using var tx = db.BeginTransaction();
         using var find = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString()));
         using var r = await find.ExecuteReaderAsync(); if (!await r.ReadAsync()) return ChangeResult.NotFound;
-        var allowed = QuoteStates.For(r.GetString(0)).CanRetry(r.GetInt32(1) == 1); r.Close(); if (!allowed) return ChangeResult.Conflict;
+        var allowed = QuoteStates.ForStatus(r.GetString(0)).CanRetry(r.GetInt32(1) == 1); r.Close(); if (!allowed) return ChangeResult.Conflict;
         using var cmd = Command(db, "UPDATE quotes SET status='Recebida',attempts=0,next_dispatch=$now,last_error=NULL,updated=$now,lease_owner=NULL,lease_until=NULL WHERE id=$id AND status='Falha' AND pdf_generated=0", tx,
             ("$id", id.ToString()), ("$now", DateTimeOffset.UtcNow.ToString("O")));
         if (await cmd.ExecuteNonQueryAsync() != 1) return ChangeResult.Conflict;

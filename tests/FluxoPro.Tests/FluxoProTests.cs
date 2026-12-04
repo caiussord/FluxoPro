@@ -19,7 +19,7 @@ public class FluxoProTests
         var quote = new Quote(Guid.NewGuid(), "João Demonstração", "joao@example.com", null,
             "Site institucional", string.Concat(Enumerable.Repeat("Descrição fictícia com ç, ã e ê. ", 180)),
             3, 2400m, QuoteStatus.Processing, now, now, false, null);
-        var pdf = new PdfService().Create(quote);
+        var pdf = new PdfService().GeneratePdf(quote);
         Assert.True(pdf.Length > 10000);
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
     }

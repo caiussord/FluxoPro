@@ -16,9 +16,9 @@ public sealed class PdfService
 
     public PdfService() => QuestPDF.Settings.License = LicenseType.Community;
 
-    public byte[] Create(Quote quote)
+    public byte[] GeneratePdf(Quote quote)
     {
-        var unit = quote.Quantidade > 0 ? quote.ValorEstimado / quote.Quantidade : 0m;
+        var data = new QuoteDocumentBuilder().ForQuote(quote).Build();
         return Document.Create(document => document.Page(page =>
         {
             page.Size(PageSizes.A4);
@@ -43,20 +43,20 @@ public sealed class PdfService
                     row.RelativeItem().Column(column =>
                     {
                         column.Item().Text("PROTOCOLO").Bold().FontSize(8).FontColor(Muted);
-                        column.Item().Text(quote.Id.ToString()).FontSize(10);
+                        column.Item().Text(data.Protocol.ToString()).FontSize(10);
                     });
                     row.ConstantItem(135).Column(column =>
                     {
                         column.Item().Text("DATA DO PEDIDO").Bold().FontSize(8).FontColor(Muted);
-                        column.Item().Text(quote.CriadoEm.ToString("dd/MM/yyyy", Br)).FontSize(10);
+                        column.Item().Text(data.RequestedAt.ToString("dd/MM/yyyy", Br)).FontSize(10);
                     });
                 });
                 content.Item().LineHorizontal(1).LineColor(Rule);
                 content.Item().Column(column =>
                 {
                     column.Item().Text("SOLICITANTE").Bold().FontSize(8).FontColor(Muted);
-                    column.Item().Text(quote.Nome).Bold().FontSize(12);
-                    column.Item().Text(quote.Email).FontSize(9).FontColor(Muted);
+                    column.Item().Text(data.CustomerName).Bold().FontSize(12);
+                    column.Item().Text(data.CustomerEmail).FontSize(9).FontColor(Muted);
                 });
                 content.Item().PaddingTop(6).Text("Serviço solicitado").Bold().FontSize(13);
                 content.Item().Table(table =>
@@ -75,20 +75,20 @@ public sealed class PdfService
                         header.Cell().Element(HeaderCell).AlignRight().Text("UNITÁRIO");
                         header.Cell().Element(HeaderCell).AlignRight().Text("SUBTOTAL");
                     });
-                    table.Cell().Element(BodyCell).Text(quote.Servico).Bold();
-                    table.Cell().Element(BodyCell).AlignRight().Text(quote.Quantidade.ToString(Br));
-                    table.Cell().Element(BodyCell).AlignRight().Text(unit.ToString("C", Br));
-                    table.Cell().Element(BodyCell).AlignRight().Text(quote.ValorEstimado.ToString("C", Br));
+                    table.Cell().Element(BodyCell).Text(data.Service).Bold();
+                    table.Cell().Element(BodyCell).AlignRight().Text(data.Quantity.ToString(Br));
+                    table.Cell().Element(BodyCell).AlignRight().Text(data.UnitPrice.ToString("C", Br));
+                    table.Cell().Element(BodyCell).AlignRight().Text(data.Total.ToString("C", Br));
                 });
                 content.Item().Background(Tint).Padding(15).Row(row =>
                 {
                     row.RelativeItem().Text("TOTAL ESTIMADO").Bold().FontSize(9).FontColor(Ink);
-                    row.ConstantItem(160).AlignRight().Text(quote.ValorEstimado.ToString("C", Br)).Bold().FontSize(17).FontColor(Ink);
+                    row.ConstantItem(160).AlignRight().Text(data.Total.ToString("C", Br)).Bold().FontSize(17).FontColor(Ink);
                 });
                 content.Item().PaddingTop(8).Column(column =>
                 {
                     column.Item().Text("Observações do pedido").Bold().FontSize(13);
-                    column.Item().PaddingTop(7).Text(quote.Descricao).FontSize(10).LineHeight(1.35f);
+                    column.Item().PaddingTop(7).Text(data.Description).FontSize(10).LineHeight(1.35f);
                 });
                 content.Item().PaddingTop(10).Text("Valores ilustrativos calculados a partir do preço unitário e da quantidade informada. Não incluem condições comerciais, impostos ou contrato.")
                     .FontSize(9).FontColor(Muted).LineHeight(1.3f);

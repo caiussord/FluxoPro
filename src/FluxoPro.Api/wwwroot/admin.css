@@ -102,13 +102,6 @@
 .admin-page .sso-options span { color: var(--subtle); font-size: 12px; }
 .admin-page .sso-options a { display: block; border: 1px solid var(--pine); border-radius: 2px; padding: 11px; color: var(--pine); text-align: center; text-decoration: none; font-size: 13px; font-weight: 700; }
 .admin-page .sso-options a:hover { background: #dce7d4; }
-.admin-page .ai-section { margin-top: 42px; border-top: 1px solid var(--rule); padding-top: 24px; }
-.admin-page .ai-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-bottom: 16px; }
-.admin-page .ai-card { border: 1px solid var(--rule); padding: 16px; margin-top: 12px; background: #e9eee5; }
-.admin-page .ai-card h3 { margin: 0 0 8px; font-size: 15px; }
-.admin-page .ai-card small { color: var(--subtle); }
-.admin-page .ai-card textarea { display: block; width: 100%; min-height: 120px; margin: 10px 0; resize: vertical; }
-.admin-page .ai-card .secondary-button { margin-right: 8px; }
 
 @media (max-width: 800px) {
   .admin-page .workspace-header { padding: 0 24px; }

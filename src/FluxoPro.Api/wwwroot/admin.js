@@ -104,8 +104,6 @@ async function openDetail(id) {
     finally { download.disabled = false; }
   });
   $('#detail-actions').append(download);
-  try { await loadAi(id); }
-  catch (error) { $('#ai-message').textContent = `Histórico de IA indisponível: ${error.message}`; }
   if (quote.status === 'Falha' && !quote.pdfGerado) {
     const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary-button'; retry.textContent = 'Reenviar solicitação';
     retry.addEventListener('click', async () => {
@@ -118,45 +116,6 @@ async function openDetail(id) {
   }
   $('#quote-detail').hidden = false;
   $('#quote-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-const aiKinds = { summary: 'Gerar resumo', classification: 'Classificar', commercial: 'Análise comercial', response: 'Sugerir resposta' };
-async function loadAi(id) {
-  const actions = $('#ai-actions'); actions.replaceChildren();
-  const config = await (await api('/ai/config')).json();
-  if (!config.enabled) {
-    $('#ai-message').textContent = 'Análises desabilitadas neste ambiente.';
-    await showAiHistory(id);
-    return;
-  }
-  $('#ai-message').textContent = '';
-  for (const [kind, label] of Object.entries(aiKinds)) {
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary-button'; button.textContent = label;
-    button.addEventListener('click', async () => {
-      button.disabled = true; $('#ai-message').textContent = 'Processando sugestão…';
-      try { await api(`/quotes/${id}/ai/${kind}`, { method: 'POST' }); await showAiHistory(id); $('#ai-message').textContent = 'Sugestão pronta para revisão.'; }
-      catch (error) { $('#ai-message').textContent = error.message; }
-      finally { button.disabled = false; }
-    }); actions.append(button);
-  }
-  await showAiHistory(id);
-}
-async function showAiHistory(id) {
-  const response = await api(`/quotes/${id}/ai`); const history = await response.json(); const results = $('#ai-results'); results.replaceChildren();
-  for (const item of history) {
-    const card = document.createElement('article'); card.className = 'ai-card';
-    const heading = document.createElement('h3'); heading.textContent = aiKinds[item.kind] || item.kind;
-    const meta = document.createElement('small'); meta.textContent = `${date(item.createdAt)} · ${item.provider || 'Processamento'} · ${item.status}`;
-    card.append(heading, meta);
-    if (item.status === 'completed') {
-      const value = document.createElement('textarea'); value.value = item.result; value.setAttribute('aria-label', 'Sugestão editável');
-      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'secondary-button'; copy.textContent = 'Copiar';
-      copy.addEventListener('click', () => navigator.clipboard.writeText(value.value));
-      const discard = document.createElement('button'); discard.type = 'button'; discard.className = 'secondary-button'; discard.textContent = 'Descartar da tela';
-      discard.addEventListener('click', () => card.remove());
-      card.append(value, copy, discard);
-    }
-    results.append(card);
-  }
 }
 async function loadServices() {
   const response = await api('/services'); const services = await response.json(); const list = $('#service-list'); list.replaceChildren();

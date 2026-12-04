@@ -5,7 +5,6 @@ using FluxoPro.Api.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using FluxoPro.Api.Services.Authentication;
-using FluxoPro.Api.Services.ArtificialIntelligence;
 using FluxoPro.Api.Infrastructure.Automation;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,19 +12,6 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 builder.Services.AddSingleton<QuoteRepository>();
 builder.Services.AddSingleton<PdfService>();
 builder.Services.AddSingleton<ExternalIdentityAuthorizer>();
-builder.Services.AddSingleton<AiAnalysisRepository>();
-builder.Services.AddSingleton<IQuoteAnalysisStrategy, SummaryStrategy>();
-builder.Services.AddSingleton<IQuoteAnalysisStrategy, ClassificationStrategy>();
-builder.Services.AddSingleton<IQuoteAnalysisStrategy, CommercialStrategy>();
-builder.Services.AddSingleton<IQuoteAnalysisStrategy, ResponseStrategy>();
-builder.Services.AddSingleton<SimulatedAiProvider>();
-builder.Services.AddSingleton<OpenAiProvider>();
-builder.Services.AddSingleton<IAiProvider>(services =>
-    string.Equals(builder.Configuration["AI:Provider"], "OpenAI", StringComparison.OrdinalIgnoreCase)
-        ? services.GetRequiredService<OpenAiProvider>() : services.GetRequiredService<SimulatedAiProvider>());
-builder.Services.AddSingleton<QuoteAnalysisService>();
-builder.Services.AddHttpClient("ai", client => client.Timeout = TimeSpan.FromSeconds(
-    Math.Clamp(builder.Configuration.GetValue("AI:TimeoutSeconds", 30), 5, 120)));
 builder.Services.AddHostedService<WebhookDispatcher>();
 builder.Services.AddSingleton<IAutomationService, N8nAutomationAdapter>();
 builder.Services.AddHttpClient("webhook", client => client.Timeout = TimeSpan.FromSeconds(15));
@@ -98,7 +84,6 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 await app.Services.GetRequiredService<QuoteRepository>().Initialize();
-await app.Services.GetRequiredService<AiAnalysisRepository>().Initialize();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();

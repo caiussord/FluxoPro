@@ -8,7 +8,7 @@ public interface IQuoteState
 
 public static class QuoteStates
 {
-    public static IQuoteState For(string status) => status switch
+    public static IQuoteState ForStatus(string status) => status switch
     {
         QuoteStatus.Received => ReceivedState.Instance,
         QuoteStatus.Processing => ProcessingState.Instance,
