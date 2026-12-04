@@ -5,7 +5,6 @@ using FluxoPro.Api.Infrastructure;
 using FluxoPro.Api.Models;
 using FluxoPro.Api.Services;
 using Microsoft.AspNetCore.Authentication;
-using FluxoPro.Api.Services.ArtificialIntelligence;
 
 namespace FluxoPro.Api.Endpoints;
 
@@ -58,33 +57,12 @@ public static class AdminEndpoints
             var quote = await db.Get(id);
             return quote is null ? Results.NotFound() : Results.Ok(new { quote, history = await db.History(id) });
         });
-        admin.MapGet("/quotes/{id:guid}/ai", async (Guid id, QuoteRepository db, AiAnalysisRepository analyses) =>
-            await db.Get(id) is null ? Results.NotFound() : Results.Ok(await analyses.History(id)));
-        admin.MapGet("/ai/config", (IConfiguration config) => Results.Ok(new
-        {
-            enabled = config.GetValue("AI:Enabled", false),
-            provider = config["AI:Provider"] ?? "Simulated"
-        }));
-        admin.MapPost("/quotes/{id:guid}/ai/{kind}", async (Guid id, string kind,
-            HttpContext context, QuoteAnalysisService service, CancellationToken cancellationToken) =>
-        {
-            var user = context.User.FindFirst("fluxopro_user_id")?.Value ?? context.User.Identity?.Name ?? "admin";
-            var (suggestion, error) = await service.AnalyzeAsync(new(id, kind, user), cancellationToken);
-            if (suggestion is not null) return Results.Ok(suggestion);
-            return error switch
-            {
-                "Solicitação não encontrada." => Results.NotFound(),
-                "Tipo de análise inválido." => Results.BadRequest(new { erro = error }),
-                "Análise já solicitada para esta descrição." => Results.Conflict(new { erro = error }),
-                _ => Results.Problem(error, statusCode: 503)
-            };
-        });
         admin.MapGet("/quotes/{id:guid}/pdf", async (Guid id, QuoteRepository db, PdfService pdf) =>
         {
             var quote = await db.Get(id);
-            return quote is null ? Results.NotFound() : Results.File(pdf.Create(quote), "application/pdf", $"orcamento-{id:N}.pdf");
+            return quote is null ? Results.NotFound() : Results.File(pdf.GeneratePdf(quote), "application/pdf", $"orcamento-{id:N}.pdf");
         });
-        admin.MapPost("/quotes/{id:guid}/retry", async (Guid id, QuoteRepository db) => InternalEndpoints.Outcome(await db.RetrySafe(id)));
+        admin.MapPost("/quotes/{id:guid}/retry", async (Guid id, QuoteRepository db) => InternalEndpoints.ToHttpResult(await db.RetrySafe(id)));
         admin.MapGet("/services", async (QuoteRepository db) => Results.Ok(await db.Services()));
         admin.MapPut("/services/{name}", async (string name, PriceUpdate input, QuoteRepository db) =>
         {

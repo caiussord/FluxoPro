@@ -5,7 +5,7 @@ namespace FluxoPro.Api.Services;
 
 public static class QuoteValidation
 {
-    public static Dictionary<string, string[]> Check(CreateQuote q, IReadOnlyDictionary<string, decimal> prices)
+    public static Dictionary<string, string[]> Validate(CreateQuote q, IReadOnlyDictionary<string, decimal> prices)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.Nome is null || q.Nome.Trim().Length is < 2 or > 100) errors["nome"] = ["Nome deve ter de 2 a 100 caracteres."];

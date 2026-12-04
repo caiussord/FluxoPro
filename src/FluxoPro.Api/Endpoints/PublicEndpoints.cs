@@ -16,7 +16,7 @@ public static class PublicEndpoints
         app.MapPost("/api/solicitacoes", async (CreateQuote input, HttpRequest request, QuoteRepository db) =>
         {
             var prices = await db.ActivePrices();
-            var errors = QuoteValidation.Check(input, prices);
+            var errors = QuoteValidation.Validate(input, prices);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             var key = request.Headers["Idempotency-Key"].ToString();
             if (!Regex.IsMatch(key, "^[a-zA-Z0-9_-]{8,128}$"))

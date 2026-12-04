@@ -10,6 +10,10 @@
 !.env.example
 node_modules/
 
+# Documentação Markdown local; o README principal permanece versionado
+*.md
+!/README.md
+
 # Planejamento e notas locais (não fazem parte do portfólio público)
 /PROJETO_02_FLUXOPRO_AUTOMACAO.md
 /FLUXOPRO_PLANO_MELHORIAS_PORTFOLIO.md

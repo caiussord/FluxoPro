@@ -1,8 +1,6 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using FluxoPro.Api.Infrastructure.Automation;
-using FluxoPro.Api.Services.ArtificialIntelligence;
 using Microsoft.Extensions.Configuration;
 
 namespace FluxoPro.Tests;
@@ -34,38 +32,6 @@ public sealed class AdapterTests
         using var payload = JsonDocument.Parse(body!);
         Assert.Equal(id.ToString(), payload.RootElement.GetProperty("id").GetString());
         Assert.Equal(id.ToString(), payload.RootElement.GetProperty("eventId").GetString());
-    }
-
-    [Fact]
-    public async Task OpenAiAdapterUsesStructuredOutputWithoutServerStorage()
-    {
-        string? body = null;
-        string? authorization = null;
-        var client = new HttpClient(new FakeHandler(async request =>
-        {
-            body = await request.Content!.ReadAsStringAsync();
-            authorization = request.Headers.Authorization?.ToString();
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""
-                    {"output":[{"content":[{"type":"output_text","text":"{\"result\":\"Sugestão de teste\"}"}]}]}
-                    """, Encoding.UTF8, "application/json")
-            };
-        }));
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["AI:ApiKey"] = "test-key",
-            ["AI:Model"] = "test-model",
-            ["AI:MaxOutputTokens"] = "123"
-        }).Build();
-        var adapter = new OpenAiProvider(new FakeFactory(client), config);
-        var result = await adapter.AnalyzeAsync(new("Instruções", "Descrição"), CancellationToken.None);
-        Assert.Equal("Sugestão de teste", result.Result);
-        Assert.Equal("Bearer test-key", authorization);
-        using var payload = JsonDocument.Parse(body!);
-        Assert.False(payload.RootElement.GetProperty("store").GetBoolean());
-        Assert.Equal("json_schema", payload.RootElement.GetProperty("text").GetProperty("format").GetProperty("type").GetString());
-        Assert.Equal(123, payload.RootElement.GetProperty("max_output_tokens").GetInt32());
     }
 
     private sealed class FakeFactory(HttpClient client) : IHttpClientFactory
