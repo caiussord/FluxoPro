@@ -4,6 +4,12 @@ using Microsoft.Data.Sqlite;
 
 namespace FluxoPro.Api.Infrastructure;
 
+public sealed record CreateQuoteCommand(CreateQuote Quote, string IdempotencyKey, string PayloadHash, decimal UnitPrice);
+public sealed record QuoteSearch(string? Search, string? Status, int Page, int PageSize, string Sort = "newest");
+public sealed record ChangeQuoteStatus(Guid Id, string NextStatus, string? Error, string Source);
+public sealed record DispatchOutcome(Guid Id, string Owner, bool Success, string? Error);
+public sealed record HistoryChange(Guid QuoteId, string? FromStatus, string ToStatus, string Source, string? Detail);
+
 public sealed class QuoteRepository
 {
     private readonly string _path;
@@ -123,8 +129,12 @@ public sealed class QuoteRepository
         return await cmd.ExecuteNonQueryAsync() > 0;
     }
 
-    public async Task<(Quote? quote, bool conflict, bool existing)> Create(CreateQuote q, string key, string hash, decimal unit)
+    public async Task<(Quote? quote, bool conflict, bool existing)> Create(CreateQuoteCommand command)
     {
+        var q = command.Quote;
+        var key = command.IdempotencyKey;
+        var hash = command.PayloadHash;
+        var unit = command.UnitPrice;
         using var db = Open(); using var tx = db.BeginTransaction();
         using (var find = Command(db, "SELECT id,payload_hash FROM quotes WHERE idem_key=$k", tx, ("$k", key)))
         using (var r = await find.ExecuteReaderAsync())
@@ -141,7 +151,7 @@ public sealed class QuoteRepository
             ("$s", q.Servico), ("$d", q.Descricao), ("$q", q.Quantidade),
             ("$v", (unit * q.Quantidade).ToString(CultureInfo.InvariantCulture)), ("$now", now), ("$key", key), ("$hash", hash)))
             await insert.ExecuteNonQueryAsync();
-        await AddHistory(db, tx, newId, null, QuoteStatus.Received, "formulário", null);
+        await AddHistory(tx, new(newId, null, QuoteStatus.Received, "formulário", null));
         tx.Commit(); return (await Get(newId), false, false);
     }
 
@@ -154,8 +164,9 @@ public sealed class QuoteRepository
         return await r.ReadAsync() ? Read(r) : null;
     }
 
-    public async Task<QuotePage> Search(string? search, string? status, int page, int pageSize, string sort = "newest")
+    public async Task<QuotePage> Search(QuoteSearch query)
     {
+        var (search, status, page, pageSize, sort) = query;
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 5000); search = search?.Trim();
         const string filter = "WHERE ($status IS NULL OR status=$status) AND ($search IS NULL OR name LIKE $pattern OR email LIKE $pattern OR service LIKE $pattern OR id LIKE $pattern)";
         using var db = Open();
@@ -190,29 +201,31 @@ public sealed class QuoteRepository
         return items;
     }
 
-    private static async Task AddHistory(SqliteConnection db, SqliteTransaction tx, Guid id, string? from, string to, string source, string? detail)
+    private static async Task AddHistory(SqliteTransaction tx, HistoryChange change)
     {
-        using var cmd = Command(db, "INSERT INTO quote_history(quote_id,at,from_status,to_status,source,detail) VALUES($id,$at,$from,$to,$source,$detail)", tx,
-            ("$id", id.ToString()), ("$at", DateTimeOffset.UtcNow.ToString("O")), ("$from", from), ("$to", to), ("$source", source), ("$detail", detail));
+        using var cmd = Command(tx.Connection!, "INSERT INTO quote_history(quote_id,at,from_status,to_status,source,detail) VALUES($id,$at,$from,$to,$source,$detail)", tx,
+            ("$id", change.QuoteId.ToString()), ("$at", DateTimeOffset.UtcNow.ToString("O")),
+            ("$from", change.FromStatus), ("$to", change.ToStatus), ("$source", change.Source), ("$detail", change.Detail));
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task<ChangeResult> ChangeStatus(Guid id, string next, string? error, string source)
+    public async Task<ChangeResult> ChangeStatus(ChangeQuoteStatus change)
     {
+        var (id, next, error, source) = change;
         using var db = Open(); using var tx = db.BeginTransaction();
         string current; bool pdf;
         using (var find = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString())))
         using (var r = await find.ExecuteReaderAsync())
         { if (!await r.ReadAsync()) return ChangeResult.NotFound; current = r.GetString(0); pdf = r.GetInt32(1) == 1; }
-        if (!QuoteStatus.CanTransition(current, next, pdf)) return ChangeResult.Conflict;
+        if (!QuoteStates.ForStatus(current).CanTransition(next, pdf)) return ChangeResult.Conflict;
         using (var update = Command(db, "UPDATE quotes SET status=$next,last_error=$error,updated=$now,next_dispatch=NULL,lease_owner=NULL,lease_until=NULL WHERE id=$id AND status=$current", tx,
             ("$id", id.ToString()), ("$current", current), ("$next", next), ("$error", error?[..Math.Min(error.Length, 300)]), ("$now", DateTimeOffset.UtcNow.ToString("O"))))
             if (await update.ExecuteNonQueryAsync() != 1) return ChangeResult.Conflict;
-        await AddHistory(db, tx, id, current, next, source, error?[..Math.Min(error.Length, 300)]);
+        await AddHistory(tx, new(id, current, next, source, error?[..Math.Min(error.Length, 300)]));
         tx.Commit(); return ChangeResult.Updated;
     }
 
-    public Task<ChangeResult> Claim(Guid id) => ChangeStatus(id, QuoteStatus.Processing, null, "n8n");
+    public Task<ChangeResult> Claim(Guid id) => ChangeStatus(new(id, QuoteStatus.Processing, null, "n8n"));
 
     public async Task<bool> MarkPdf(Guid id)
     {
@@ -220,7 +233,7 @@ public sealed class QuoteRepository
         using var cmd = Command(db, "UPDATE quotes SET pdf_generated=1,updated=$now WHERE id=$id AND status='Em processamento' AND pdf_generated=0", tx,
             ("$id", id.ToString()), ("$now", DateTimeOffset.UtcNow.ToString("O")));
         var changed = await cmd.ExecuteNonQueryAsync() == 1;
-        if (changed) await AddHistory(db, tx, id, QuoteStatus.Processing, QuoteStatus.Processing, "pdf", "Documento gerado");
+        if (changed) await AddHistory(tx, new(id, QuoteStatus.Processing, QuoteStatus.Processing, "pdf", "Documento gerado"));
         using var check = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString()));
         using var reader = await check.ExecuteReaderAsync();
         var valid = await reader.ReadAsync() && reader.GetString(0) == QuoteStatus.Processing && reader.GetInt32(1) == 1;
@@ -240,8 +253,9 @@ public sealed class QuoteRepository
         tx.Commit(); return ids;
     }
 
-    public async Task DispatchResult(Guid id, string owner, bool success, string? error)
+    public async Task DispatchResult(DispatchOutcome outcome)
     {
+        var (id, owner, success, error) = outcome;
         using var db = Open(); using var tx = db.BeginTransaction();
         using var cmd = Command(db, success
             ? "UPDATE quotes SET attempts=attempts+1,next_dispatch=CASE WHEN attempts+1>=5 THEN NULL ELSE $next END,status=CASE WHEN attempts+1>=5 THEN 'Falha' ELSE status END,last_error=CASE WHEN attempts+1>=5 THEN 'Webhook aceito sem início do processamento' ELSE NULL END,lease_owner=NULL,lease_until=NULL,updated=$now WHERE id=$id AND lease_owner=$owner AND status='Recebida'"
@@ -257,7 +271,7 @@ public sealed class QuoteRepository
             var detail = reader.IsDBNull(1) ? null : reader.GetString(1);
             reader.Close();
             if (current == QuoteStatus.Failed || !success)
-                await AddHistory(db, tx, id, QuoteStatus.Received, current, "dispatcher", detail);
+                await AddHistory(tx, new(id, QuoteStatus.Received, current, "dispatcher", detail));
         }
         tx.Commit();
     }
@@ -272,7 +286,7 @@ public sealed class QuoteRepository
         {
             using var update = Command(db, "UPDATE quotes SET status='Falha',last_error='Tempo de processamento excedido',updated=$now WHERE id=$id AND status='Em processamento' AND updated < $cutoff", tx,
                 ("$id", id.ToString()), ("$now", DateTimeOffset.UtcNow.ToString("O")), ("$cutoff", cutoff));
-            if (await update.ExecuteNonQueryAsync() == 1) await AddHistory(db, tx, id, QuoteStatus.Processing, QuoteStatus.Failed, "dispatcher", "Tempo de processamento excedido");
+            if (await update.ExecuteNonQueryAsync() == 1) await AddHistory(tx, new(id, QuoteStatus.Processing, QuoteStatus.Failed, "dispatcher", "Tempo de processamento excedido"));
         }
         tx.Commit();
     }
@@ -282,11 +296,11 @@ public sealed class QuoteRepository
         using var db = Open(); using var tx = db.BeginTransaction();
         using var find = Command(db, "SELECT status,pdf_generated FROM quotes WHERE id=$id", tx, ("$id", id.ToString()));
         using var r = await find.ExecuteReaderAsync(); if (!await r.ReadAsync()) return ChangeResult.NotFound;
-        var allowed = r.GetString(0) == QuoteStatus.Failed && r.GetInt32(1) == 0; r.Close(); if (!allowed) return ChangeResult.Conflict;
+        var allowed = QuoteStates.ForStatus(r.GetString(0)).CanRetry(r.GetInt32(1) == 1); r.Close(); if (!allowed) return ChangeResult.Conflict;
         using var cmd = Command(db, "UPDATE quotes SET status='Recebida',attempts=0,next_dispatch=$now,last_error=NULL,updated=$now,lease_owner=NULL,lease_until=NULL WHERE id=$id AND status='Falha' AND pdf_generated=0", tx,
             ("$id", id.ToString()), ("$now", DateTimeOffset.UtcNow.ToString("O")));
         if (await cmd.ExecuteNonQueryAsync() != 1) return ChangeResult.Conflict;
-        await AddHistory(db, tx, id, QuoteStatus.Failed, QuoteStatus.Received, "admin", "Reenvio seguro antes de gerar PDF");
+        await AddHistory(tx, new(id, QuoteStatus.Failed, QuoteStatus.Received, "admin", "Reenvio seguro antes de gerar PDF"));
         tx.Commit(); return ChangeResult.Updated;
     }
 }

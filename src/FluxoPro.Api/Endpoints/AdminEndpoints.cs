@@ -20,12 +20,24 @@ public static class AdminEndpoints
             var supplied = input.Password ?? "";
             if (supplied.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(expected)))
                 return Results.Unauthorized();
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "Administrador")], "Admin");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "Administrador"), new Claim(ClaimTypes.Role, "Admin")], "Admin");
             await context.SignInAsync("Admin", new ClaimsPrincipal(identity));
             return Results.NoContent();
         }).RequireRateLimiting("login");
 
-        var admin = app.MapGroup("/api/admin").RequireAuthorization().AddEndpointFilter(async (context, next) =>
+        app.MapGet("/api/admin/auth/providers", (IConfiguration config) => Results.Ok(new
+        {
+            google = Configured(config, "Google"),
+            microsoft = Configured(config, "Microsoft")
+        }));
+        app.MapGet("/api/admin/auth/{provider}", (string provider, IConfiguration config) =>
+        {
+            var scheme = provider.ToLowerInvariant() switch { "google" => "Google", "microsoft" => "Microsoft", _ => null };
+            if (scheme is null || !Configured(config, scheme)) return Results.NotFound();
+            return Results.Challenge(new Microsoft.AspNetCore.Authentication.AuthenticationProperties { RedirectUri = "/admin" }, [scheme]);
+        }).RequireRateLimiting("login");
+
+        var admin = app.MapGroup("/api/admin").RequireAuthorization("AdminAccess").AddEndpointFilter(async (context, next) =>
         {
             var req = context.HttpContext.Request;
             if (req.Method is "POST" or "PUT" or "PATCH" or "DELETE")
@@ -38,7 +50,7 @@ public static class AdminEndpoints
         admin.MapGet("/quotes", async (string? search, string? status, string? sort, int? page, QuoteRepository db) =>
         {
             if (search?.Length > 100 || !ValidStatus(status) || !ValidSort(sort)) return Results.BadRequest(new { erro = "Filtro inválido." });
-            return Results.Ok(await db.Search(search, status, page ?? 1, 20, sort ?? "newest"));
+            return Results.Ok(await db.Search(new(search, status, page ?? 1, 20, sort ?? "newest")));
         });
         admin.MapGet("/quotes/{id:guid}", async (Guid id, QuoteRepository db) =>
         {
@@ -48,9 +60,9 @@ public static class AdminEndpoints
         admin.MapGet("/quotes/{id:guid}/pdf", async (Guid id, QuoteRepository db, PdfService pdf) =>
         {
             var quote = await db.Get(id);
-            return quote is null ? Results.NotFound() : Results.File(pdf.Create(quote), "application/pdf", $"orcamento-{id:N}.pdf");
+            return quote is null ? Results.NotFound() : Results.File(pdf.GeneratePdf(quote), "application/pdf", $"orcamento-{id:N}.pdf");
         });
-        admin.MapPost("/quotes/{id:guid}/retry", async (Guid id, QuoteRepository db) => InternalEndpoints.Outcome(await db.RetrySafe(id)));
+        admin.MapPost("/quotes/{id:guid}/retry", async (Guid id, QuoteRepository db) => InternalEndpoints.ToHttpResult(await db.RetrySafe(id)));
         admin.MapGet("/services", async (QuoteRepository db) => Results.Ok(await db.Services()));
         admin.MapPut("/services/{name}", async (string name, PriceUpdate input, QuoteRepository db) =>
         {
@@ -67,7 +79,7 @@ public static class AdminEndpoints
         admin.MapGet("/export.csv", async (string? search, string? status, string? sort, QuoteRepository db) =>
         {
             if (search?.Length > 100 || !ValidStatus(status) || !ValidSort(sort)) return Results.BadRequest(new { erro = "Filtro inválido." });
-            var quotes = (await db.Search(search, status, 1, 5000, sort ?? "newest")).Items;
+            var quotes = (await db.Search(new(search, status, 1, 5000, sort ?? "newest"))).Items;
             var csv = new StringBuilder("ID;Criado em;Nome;Email;Serviço;Quantidade;Valor estimado;Status\r\n");
             foreach (var q in quotes)
                 csv.AppendLine(string.Join(';', Csv(q.Id.ToString()), Csv(q.CriadoEm.ToString("O")), Csv(q.Nome), Csv(q.Email), Csv(q.Servico), q.Quantidade, q.ValorEstimado.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Csv(q.Status)));
@@ -76,6 +88,10 @@ public static class AdminEndpoints
     }
 
     private static bool ValidStatus(string? status) => string.IsNullOrWhiteSpace(status) || status is QuoteStatus.Received or QuoteStatus.Processing or QuoteStatus.Completed or QuoteStatus.Failed;
+    private static bool Configured(IConfiguration config, string provider) =>
+        !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientId"]) &&
+        !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientSecret"]) &&
+        (provider != "Microsoft" || !string.IsNullOrWhiteSpace(config["Authentication:Microsoft:TenantId"]));
     private static bool ValidSort(string? sort) => sort is null or "newest" or "oldest" or "value_desc" or "value_asc";
     private static string Csv(string value)
     {

@@ -187,3 +187,12 @@ $('#export-csv').addEventListener('click', async () => {
   } catch (error) { notice(error.message, 'error'); }
 });
 api('/session').then(() => showAdmin()).catch(() => showLogin());
+fetch('/api/admin/auth/providers').then(response => response.json()).then(providers => {
+  $('#login-google').hidden = !providers.google;
+  $('#login-microsoft').hidden = !providers.microsoft;
+  $('#sso-options').hidden = !providers.google && !providers.microsoft;
+}).catch(() => {});
+if (new URLSearchParams(location.search).get('auth') === 'denied') {
+  $('#login-message').textContent = 'A conta não está autorizada para este painel.';
+  $('#login-message').className = 'inline-message error';
+}

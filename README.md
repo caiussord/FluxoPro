@@ -64,9 +64,18 @@ O FluxoPro é uma demonstração autoral para apresentar uma solução de gestã
 
 ### Para explorar a implementação
 
-- [Instalação, configuração local e testes](docs/instalacao.md)
-- [Arquitetura e integração com n8n](docs/architecture.md)
-- [Referência da API](docs/api.md)
-- [Segurança e limites da demonstração](docs/seguranca.md)
+O código da API está em [src/FluxoPro.Api](src/FluxoPro.Api), os testes em [tests/FluxoPro.Tests](tests/FluxoPro.Tests) e a configuração dos serviços em [compose.yaml](compose.yaml). Use [.env.example](.env.example) como referência para as variáveis de ambiente; mantenha segredos apenas no ambiente local.
+
+Para verificar o projeto localmente:
+
+```bash
+dotnet restore FluxoPro.slnx
+dotnet build FluxoPro.slnx
+dotnet test FluxoPro.slnx
+```
+
+## Evolução acadêmica
+
+A branch `academic/clean-code-design-patterns` acrescenta login federado Microsoft e Google para identidades explicitamente autorizadas, separa a comunicação com n8n e organiza a construção dos documentos de orçamento. O formulário público, o cálculo determinístico, a API interna e o workflow n8n permanecem disponíveis. Os padrões aplicados são Builder para documentos, Adapter para n8n e State para os estados de orçamento. A validação real do SSO depende de credenciais dos provedores; o código ainda tem pontos de Clean Code e SOLID a melhorar.
 
 **Autor:** [caiussord](https://github.com/caiussord)

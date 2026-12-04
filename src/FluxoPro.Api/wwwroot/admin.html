@@ -9,6 +9,11 @@
       <p>Acesse para acompanhar solicitações, ajustar preços e consultar o histórico.</p>
       <label>Senha administrativa<input id="password" type="password" autocomplete="current-password" required minlength="16"></label>
       <button type="submit">Entrar</button>
+      <div id="sso-options" class="sso-options" hidden>
+        <span>Ou entre com sua conta autorizada</span>
+        <a id="login-microsoft" href="/api/admin/auth/microsoft" hidden>Entrar com Microsoft</a>
+        <a id="login-google" href="/api/admin/auth/google" hidden>Entrar com Google</a>
+      </div>
       <div id="login-message" class="inline-message" role="status" aria-live="polite"></div>
       <a href="/" class="text-button">Voltar ao formulário</a>
     </form>

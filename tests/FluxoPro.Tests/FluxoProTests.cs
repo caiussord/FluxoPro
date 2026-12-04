@@ -19,7 +19,7 @@ public class FluxoProTests
         var quote = new Quote(Guid.NewGuid(), "João Demonstração", "joao@example.com", null,
             "Site institucional", string.Concat(Enumerable.Repeat("Descrição fictícia com ç, ã e ê. ", 180)),
             3, 2400m, QuoteStatus.Processing, now, now, false, null);
-        var pdf = new PdfService().Create(quote);
+        var pdf = new PdfService().GeneratePdf(quote);
         Assert.True(pdf.Length > 10000);
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
     }
@@ -238,23 +238,23 @@ public class FluxoProTests
     {
         var path = TempDb(); var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
         var repository = new QuoteRepository(config); await repository.Initialize();
-        var quote = (await repository.Create(Sample(), "webhook-retry-001", "hash", 500m)).quote!;
+        var quote = (await repository.Create(new(Sample(), "webhook-retry-001", "hash", 500m))).quote!;
         Assert.Single(await repository.LeaseDue("worker-a", 1));
-        await repository.DispatchResult(quote.Id, "worker-a", false, "TaskCanceledException");
+        await repository.DispatchResult(new(quote.Id, "worker-a", false, "TaskCanceledException"));
         MakeDispatchDue(path, quote.Id);
         Assert.Single(await repository.LeaseDue("worker-b", 1));
-        await repository.DispatchResult(quote.Id, "worker-b", true, null);
+        await repository.DispatchResult(new(quote.Id, "worker-b", true, null));
         Assert.Equal(QuoteStatus.Received, (await repository.Get(quote.Id))!.Status);
         Assert.Equal(ChangeResult.Updated, await repository.Claim(quote.Id));
         MakeDispatchDue(path, quote.Id);
         Assert.Empty(await repository.LeaseDue("worker-c", 1));
 
-        var unclaimed = (await repository.Create(Sample(), "webhook-unclaimed-001", "hash2", 500m)).quote!;
+        var unclaimed = (await repository.Create(new(Sample(), "webhook-unclaimed-001", "hash2", 500m))).quote!;
         for (var attempt = 1; attempt <= 5; attempt++)
         {
             MakeDispatchDue(path, unclaimed.Id);
             Assert.Single(await repository.LeaseDue($"worker-{attempt}", 1));
-            await repository.DispatchResult(unclaimed.Id, $"worker-{attempt}", true, null);
+            await repository.DispatchResult(new(unclaimed.Id, $"worker-{attempt}", true, null));
         }
         Assert.Equal(QuoteStatus.Failed, (await repository.Get(unclaimed.Id))!.Status);
         Assert.Contains((await repository.History(unclaimed.Id)), entry => entry.Para == QuoteStatus.Failed);
@@ -267,7 +267,7 @@ public class FluxoProTests
         var path = TempDb(); var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
         var first = new QuoteRepository(config); var second = new QuoteRepository(config);
         await first.Initialize();
-        var created = await first.Create(Sample(), "concurrent-001", "hash", 500m);
+        var created = await first.Create(new(Sample(), "concurrent-001", "hash", 500m));
         Assert.NotNull(created.quote);
         var results = await Task.WhenAll(first.LeaseDue("worker-a", 10), second.LeaseDue("worker-b", 10));
         Assert.Single(results.SelectMany(ids => ids));
@@ -287,7 +287,7 @@ public class FluxoProTests
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FLUXOPRO_DB_PATH"] = path }).Build();
         var repository = new QuoteRepository(config);
         await repository.Initialize();
-        var created = await repository.Create(Sample(), "migrated-001", "hash", 500m);
+        var created = await repository.Create(new(Sample(), "migrated-001", "hash", 500m));
         Assert.NotNull(created.quote);
         Assert.Single(await repository.History(created.quote.Id));
     }

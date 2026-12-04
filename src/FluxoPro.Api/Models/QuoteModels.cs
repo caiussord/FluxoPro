@@ -7,14 +7,6 @@ public static class QuoteStatus
     public const string Completed = "Concluída";
     public const string Failed = "Falha";
 
-    public static bool CanTransition(string current, string next, bool pdfGenerated) => (current, next) switch
-    {
-        (Received, Processing) => true,
-        (Received, Failed) => true,
-        (Processing, Completed) => pdfGenerated,
-        (Processing, Failed) => true,
-        _ => false
-    };
 }
 
 public sealed record CreateQuote(string Nome, string Email, string? Telefone, string Servico, string Descricao, int Quantidade, bool Consentimento);

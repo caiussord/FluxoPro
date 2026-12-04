@@ -5,7 +5,7 @@ namespace FluxoPro.Api.Endpoints;
 
 internal static class InternalAuth
 {
-    public static bool Allowed(HttpRequest request, IConfiguration config)
+    public static bool IsAuthorized(HttpRequest request, IConfiguration config)
     {
         var expected = config["FLUXOPRO_INTERNAL_KEY"];
         var actual = request.Headers["X-Internal-Key"].ToString();
