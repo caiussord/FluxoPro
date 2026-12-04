@@ -1,39 +1,51 @@
-using FluxoPro.Api.Infrastructure;
 using FluxoPro.Api.Infrastructure.Automation;
 
 namespace FluxoPro.Api.Infrastructure;
 
-public sealed class WebhookDispatcher(QuoteRepository repository, IAutomationService automation, ILogger<WebhookDispatcher> log) : BackgroundService
+public sealed class WebhookDispatcher(
+    IQuoteDispatchQueue queue,
+    IAutomationService automation,
+    ILogger<WebhookDispatcher> logger) : BackgroundService
 {
     private readonly string _owner = Guid.NewGuid().ToString("N");
 
-    protected override async Task ExecuteAsync(CancellationToken stop)
+    protected override async Task ExecuteAsync(CancellationToken cancellationToken)
     {
-        while (!stop.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                await repository.ExpireStale();
-                if (automation.Enabled)
-                    foreach (var id in await repository.LeaseDue(_owner, 20))
-                    {
-                        try
-                        {
-                            var accepted = await automation.DispatchAsync(id, stop);
-                            await repository.DispatchResult(new(id, _owner, accepted, accepted ? null : "Webhook recusado"));
-                        }
-                        catch (Exception ex) when (!stop.IsCancellationRequested)
-                        {
-                            log.LogWarning("Webhook falhou para {Id}: {Type}", id, ex.GetType().Name);
-                            await repository.DispatchResult(new(id, _owner, false, ex.GetType().Name));
-                        }
-                    }
+                await DispatchBatch(cancellationToken);
             }
-            catch (Exception ex) when (!stop.IsCancellationRequested)
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                log.LogError("Dispatcher interrompido nesta rodada: {Type}", ex.GetType().Name);
+                logger.LogError("Dispatcher interrompido nesta rodada: {Type}", exception.GetType().Name);
             }
-            await Task.Delay(TimeSpan.FromSeconds(10), stop);
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+    }
+
+    private async Task DispatchBatch(CancellationToken cancellationToken)
+    {
+        await queue.ExpireStale();
+        if (!automation.Enabled) return;
+
+        foreach (var id in await queue.LeaseDue(_owner, 20))
+            await DispatchOne(id, cancellationToken);
+    }
+
+    private async Task DispatchOne(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var accepted = await automation.DispatchAsync(id, cancellationToken);
+            await queue.DispatchResult(new(id, _owner, accepted,
+                accepted ? null : "Webhook recusado"));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Webhook falhou para {Id}: {Type}", id, exception.GetType().Name);
+            await queue.DispatchResult(new(id, _owner, false, exception.GetType().Name));
         }
     }
 }

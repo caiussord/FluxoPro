@@ -11,6 +11,17 @@ function notice(text = '', kind = '') {
   target.className = `admin-message ${kind}`;
 }
 
+async function downloadResponse(response, filename) {
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function api(path, options = {}) {
   const response = await fetch('/api/admin' + path, {
     credentials: 'same-origin',
@@ -27,8 +38,16 @@ async function api(path, options = {}) {
   return response.status === 204 ? null : response;
 }
 
-function showLogin() { $('#login-screen').hidden = false; $('#admin-layout').hidden = true; }
-function showAdmin() { $('#login-screen').hidden = true; $('#admin-layout').hidden = false; showSection('overview'); }
+function showLogin() {
+  $('#login-screen').hidden = false;
+  $('#admin-layout').hidden = true;
+}
+
+function showAdmin() {
+  $('#login-screen').hidden = true;
+  $('#admin-layout').hidden = false;
+  showSection('overview');
+}
 function statusBadge(status) {
   const badge = document.createElement('span'); badge.className = 'status';
   if (status === 'Concluída') badge.classList.add('done');
@@ -36,12 +55,16 @@ function statusBadge(status) {
   if (status === 'Em processamento') badge.classList.add('processing');
   badge.textContent = status; return badge;
 }
-function td(text) { const cell = document.createElement('td'); cell.textContent = text; return cell; }
+function tableCell(text) {
+  const cell = document.createElement('td');
+  cell.textContent = text;
+  return cell;
+}
 function rowFor(quote, recent = false) {
   const row = document.createElement('tr');
-  row.append(td(quote.nome), td(quote.servico));
-  if (!recent) row.append(td(currency(quote.valorEstimado)));
-  row.append(td(date(quote.criadoEm)));
+  row.append(tableCell(quote.nome), tableCell(quote.servico));
+  if (!recent) row.append(tableCell(currency(quote.valorEstimado)));
+  row.append(tableCell(date(quote.criadoEm)));
   const status = document.createElement('td'); status.append(statusBadge(quote.status)); row.append(status);
   const action = document.createElement('td'); const button = document.createElement('button');
   button.type = 'button'; button.textContent = 'Detalhes';
@@ -57,7 +80,7 @@ async function loadOverview() {
   $('#stat-failed').textContent = stats['Falha'];
   $('#recent-rows').replaceChildren(...quotes.items.slice(0, 5).map(q => rowFor(q, true)));
   if (!quotes.items.length) {
-    const row = document.createElement('tr'); const cell = td('Ainda não há solicitações. Os novos pedidos aparecerão aqui.'); cell.colSpan = 5; row.append(cell); $('#recent-rows').append(row);
+    const row = document.createElement('tr'); const cell = tableCell('Ainda não há solicitações. Os novos pedidos aparecerão aqui.'); cell.colSpan = 5; row.append(cell); $('#recent-rows').append(row);
   }
 }
 async function loadQuotes() {
@@ -69,7 +92,7 @@ async function loadQuotes() {
   $('#prev-page').disabled = currentPage <= 1;
   $('#next-page').disabled = currentPage * 20 >= currentTotal;
   if (!result.items.length) {
-    const row = document.createElement('tr'); const cell = td('Nenhuma solicitação encontrada.'); cell.colSpan = 6; row.append(cell); $('#quote-rows').append(row);
+    const row = document.createElement('tr'); const cell = tableCell('Nenhuma solicitação encontrada.'); cell.colSpan = 6; row.append(cell); $('#quote-rows').append(row);
   }
 }
 async function refreshQuotes() {
@@ -81,39 +104,52 @@ function field(label, value) {
   const item = document.createElement('div'), caption = document.createElement('span'), strong = document.createElement('strong');
   caption.textContent = label; strong.textContent = value || '—'; item.append(caption, strong); return item;
 }
-async function openDetail(id) {
-  const response = await api('/quotes/' + id); const { quote, history } = await response.json();
+function renderQuoteDetails(quote) {
   const grid = document.createElement('div'); grid.className = 'detail-grid';
   grid.append(field('Protocolo', quote.id), field('Status', quote.status), field('Nome', quote.nome), field('E-mail', quote.email), field('Telefone', quote.telefone), field('Serviço', quote.servico), field('Quantidade', String(quote.quantidade)), field('Valor estimado', currency(quote.valorEstimado)), field('Descrição', quote.descricao), field('Último erro', quote.ultimoErro));
   $('#detail-content').replaceChildren(grid);
-  const entries = history.map(entry => {
-    const li = document.createElement('li'); li.textContent = entry.origem === 'pdf' ? 'PDF gerado' : entry.de === entry.para ? `${entry.para} · ${entry.origem}` : `${entry.de ? entry.de + ' para ' : ''}${entry.para} · ${entry.origem}`;
-    const small = document.createElement('small'); small.textContent = `${date(entry.em)}${entry.detalhe ? ' · ' + entry.detalhe : ''}`; li.append(small); return li;
-  }); $('#history-list').replaceChildren(...entries);
-  $('#detail-actions').replaceChildren();
+}
+
+function historyItem(entry) {
+  const item = document.createElement('li');
+  item.textContent = entry.origem === 'pdf' ? 'PDF gerado' : entry.de === entry.para ? `${entry.para} · ${entry.origem}` : `${entry.de ? entry.de + ' para ' : ''}${entry.para} · ${entry.origem}`;
+  const detail = document.createElement('small');
+  detail.textContent = `${date(entry.em)}${entry.detalhe ? ' · ' + entry.detalhe : ''}`;
+  item.append(detail);
+  return item;
+}
+
+function createPdfButton(id) {
   const download = document.createElement('button'); download.type = 'button'; download.className = 'secondary-button'; download.textContent = 'Baixar PDF';
   download.addEventListener('click', async () => {
     download.disabled = true;
     try {
       const response = await api('/quotes/' + encodeURIComponent(id) + '/pdf');
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a'); link.href = url; link.download = `orcamento-${id.replaceAll('-', '')}.pdf`;
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadResponse(response, `orcamento-${id.replaceAll('-', '')}.pdf`);
     } catch (error) { notice(`Não foi possível baixar o PDF. ${error.message}`, 'error'); }
     finally { download.disabled = false; }
   });
-  $('#detail-actions').append(download);
-  if (quote.status === 'Falha' && !quote.pdfGerado) {
-    const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary-button'; retry.textContent = 'Reenviar solicitação';
-    retry.addEventListener('click', async () => {
-      if (!confirm('Reagendar esta solicitação? O fluxo poderá enviar e-mails de teste novamente.')) return;
-      retry.disabled = true;
-      try { await api('/quotes/' + id + '/retry', { method: 'POST' }); await openDetail(id); await loadQuotes(); notice('Solicitação reagendada para processamento.', 'success'); }
-      catch (error) { notice(error.message, 'error'); retry.disabled = false; }
-    });
-    $('#detail-actions').append(retry);
-  }
+  return download;
+}
+
+function createRetryButton(id) {
+  const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary-button'; retry.textContent = 'Reenviar solicitação';
+  retry.addEventListener('click', async () => {
+    if (!confirm('Reagendar esta solicitação? O fluxo poderá enviar e-mails de teste novamente.')) return;
+    retry.disabled = true;
+    try { await api('/quotes/' + id + '/retry', { method: 'POST' }); await openDetail(id); await loadQuotes(); notice('Solicitação reagendada para processamento.', 'success'); }
+    catch (error) { notice(error.message, 'error'); retry.disabled = false; }
+  });
+  return retry;
+}
+
+async function openDetail(id) {
+  const response = await api('/quotes/' + id);
+  const { quote, history } = await response.json();
+  renderQuoteDetails(quote);
+  $('#history-list').replaceChildren(...history.map(historyItem));
+  $('#detail-actions').replaceChildren(createPdfButton(id));
+  if (quote.status === 'Falha' && !quote.pdfGerado) $('#detail-actions').append(createRetryButton(id));
   $('#quote-detail').hidden = false;
   $('#quote-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -182,15 +218,14 @@ $('#logout').addEventListener('click', async () => { try { await api('/logout', 
 $('#export-csv').addEventListener('click', async () => {
   try {
     const params = new URLSearchParams({ search: $('#search').value.trim(), status: $('#status-filter').value, sort: $('#sort-filter').value });
-    const response = await api('/export.csv?' + params); const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a'); link.href = url; link.download = 'solicitacoes-fluxopro.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const response = await api('/export.csv?' + params);
+    await downloadResponse(response, 'solicitacoes-fluxopro.csv');
   } catch (error) { notice(error.message, 'error'); }
 });
 api('/session').then(() => showAdmin()).catch(() => showLogin());
 fetch('/api/admin/auth/providers').then(response => response.json()).then(providers => {
   $('#login-google').hidden = !providers.google;
-  $('#login-microsoft').hidden = !providers.microsoft;
-  $('#sso-options').hidden = !providers.google && !providers.microsoft;
+  $('#sso-options').hidden = !providers.google;
 }).catch(() => {});
 if (new URLSearchParams(location.search).get('auth') === 'denied') {
   $('#login-message').textContent = 'A conta não está autorizada para este painel.';

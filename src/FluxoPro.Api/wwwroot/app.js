@@ -63,42 +63,69 @@ form.addEventListener('change', event => {
 select.addEventListener('change', updateEstimate);
 form.elements.quantidade.addEventListener('input', updateEstimate);
 
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  if (submitButton.disabled) return;
+function validateForm() {
   const invalid = fieldNames.map(name => form.elements[name]).filter(field => {
     const error = fieldMessage(field);
     showFieldError(field, error);
     return !!error;
   });
-  if (invalid.length) {
-    message.className = 'error'; message.textContent = 'Revise os campos destacados antes de enviar.';
-    invalid[0].focus(); return;
+  if (!invalid.length) return true;
+  message.className = 'error';
+  message.textContent = 'Revise os campos destacados antes de enviar.';
+  invalid[0].focus();
+  return false;
+}
+
+function requestPayload() {
+  const data = Object.fromEntries(new FormData(form));
+  data.quantidade = Number(data.quantidade);
+  data.consentimento = !!data.consentimento;
+  return data;
+}
+
+function showSuccess(result) {
+  document.querySelector('#protocol').textContent = result.id;
+  document.querySelector('#success-status').textContent = `Status inicial: ${result.status}.`;
+  form.hidden = true;
+  document.querySelector('#success').hidden = false;
+  document.querySelector('#success').focus();
+  form.reset();
+  updateEstimate();
+  pendingKey = null;
+  fieldNames.forEach(name => showFieldError(form.elements[name], ''));
+}
+
+async function submitQuote(key) {
+  const response = await fetch('/api/solicitacoes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(requestPayload())
+  });
+  const result = await response.json();
+  if (response.ok) return result;
+  if (result.errors) {
+    for (const [name, errors] of Object.entries(result.errors))
+      if (form.elements[name]) showFieldError(form.elements[name], errors[0]);
   }
+  throw new Error(result.errors ? 'Revise os campos destacados antes de enviar.' :
+    result.erro || 'Não foi possível registrar o pedido.');
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (submitButton.disabled || !validateForm()) return;
   submitButton.disabled = true;
   submitButton.textContent = 'Enviando solicitação…';
   form.setAttribute('aria-busy', 'true');
-  message.className = ''; message.textContent = 'Registrando seu pedido…';
-  const data = Object.fromEntries(new FormData(form));
-  data.quantidade = Number(data.quantidade); data.consentimento = !!data.consentimento;
+  message.className = '';
+  message.textContent = 'Registrando seu pedido…';
   const key = pendingKey ?? crypto.randomUUID();
   pendingKey = key;
   try {
-    const response = await fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(data) });
-    const result = await response.json();
-    if (!response.ok) {
-      if (result.errors) for (const [name, errors] of Object.entries(result.errors)) if (form.elements[name]) showFieldError(form.elements[name], errors[0]);
-      throw new Error(result.errors ? 'Revise os campos destacados antes de enviar.' : result.erro || 'Não foi possível registrar o pedido.');
-    }
-    document.querySelector('#protocol').textContent = result.id;
-    document.querySelector('#success-status').textContent = `Status inicial: ${result.status}.`;
-    form.hidden = true;
-    document.querySelector('#success').hidden = false;
-    document.querySelector('#success').focus();
-    form.reset(); updateEstimate(); pendingKey = null;
-    fieldNames.forEach(name => showFieldError(form.elements[name], ''));
+    showSuccess(await submitQuote(key));
   } catch (error) {
-    message.className = 'error'; message.textContent = error.message || 'Erro de conexão. Tente novamente.';
+    message.className = 'error';
+    message.textContent = error.message || 'Erro de conexão. Tente novamente.';
   } finally {
     form.removeAttribute('aria-busy');
     submitButton.disabled = false;

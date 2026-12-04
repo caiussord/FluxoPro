@@ -2,7 +2,12 @@ using System.Security.Claims;
 using FluxoPro.Api.Models;
 using FluxoPro.Api.Services.Authentication;
 using FluxoPro.Api.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace FluxoPro.Tests;
 
@@ -17,6 +22,31 @@ public sealed class IntegrationEvolutionTests
         Assert.False(QuoteStates.ForStatus(QuoteStatus.Completed).CanTransition(QuoteStatus.Failed, true));
         Assert.True(QuoteStates.ForStatus(QuoteStatus.Failed).CanRetry(false));
         Assert.False(QuoteStates.ForStatus(QuoteStatus.Failed).CanRetry(true));
+        Assert.False(QuoteStates.ForStatus("Desconhecido").CanTransition(QuoteStatus.Processing, false));
+        Assert.False(QuoteStates.ForStatus("Desconhecido").CanRetry(false));
+    }
+
+    [Fact]
+    public async Task GoogleUsesPkceAndAuthorizationEvents()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:Google:ClientId"] = "google-client",
+            ["Authentication:Google:ClientSecret"] = "google-secret"
+        });
+        builder.AddAdminAuthentication();
+        using var app = builder.Build();
+        var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
+        var configured = options.Get("Google");
+        Assert.True(configured.UsePkce);
+        Assert.Equal("/signin-google", configured.CallbackPath);
+        Assert.Equal(typeof(AuthorizedOpenIdConnectEvents), configured.EventsType);
+        Assert.True(configured.TokenValidationParameters.ValidateIssuer);
+        Assert.True(configured.TokenValidationParameters.ValidateAudience);
+        var schemes = await app.Services.GetRequiredService<IAuthenticationSchemeProvider>().GetAllSchemesAsync();
+        Assert.Single(schemes, scheme => scheme.Name != "Admin");
+        Assert.Contains(schemes, scheme => scheme.Name == "Google");
     }
 
     [Fact]
