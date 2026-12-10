@@ -1,8 +1,11 @@
 using FluxoPro.Api.Infrastructure;
 using FluxoPro.Api.Models;
 using FluxoPro.Api.Services;
+using Microsoft.AspNetCore.Mvc;
 
 namespace FluxoPro.Api.Endpoints;
+
+public sealed record ChangeStatusRequest([FromRoute] Guid Id, [FromBody] StatusInput Input);
 
 public static class InternalEndpoints
 {
@@ -14,8 +17,8 @@ public static class InternalEndpoints
             var request = context.HttpContext.Request;
             return InternalAuth.IsAuthorized(request, configuration) ? await next(context) : Results.Unauthorized();
         });
-        routes.MapGet("/solicitacoes", async (QuoteRepository db) => Results.Ok((await db.Search(new(null, null, 1, 100))).Items));
-        routes.MapGet("/solicitacoes/{id:guid}", async (Guid id, QuoteRepository db) => await db.Get(id) is { } quote ? Results.Ok(quote) : Results.NotFound());
+        routes.MapGet("/solicitacoes", async (QuoteRepository repository) => Results.Ok((await repository.Search(new() { Page = 1, PageSize = 100 })).Items));
+        routes.MapGet("/solicitacoes/{id:guid}", async (Guid id, QuoteRepository repository) => await repository.Get(id) is { } quote ? Results.Ok(quote) : Results.NotFound());
         routes.MapPost("/solicitacoes/{id:guid}/iniciar", async (Guid id, QuoteProcessingRepository processing) => ToHttpResult(await processing.Claim(id)));
         routes.MapPost("/solicitacoes/{id:guid}/gerar-pdf", async (Guid id, WorkflowPdfService documents) =>
         {
@@ -28,10 +31,13 @@ public static class InternalEndpoints
                 _ => Results.File(result.Pdf!, "application/pdf", $"orcamento-{id:N}.pdf")
             };
         });
-        routes.MapPatch("/solicitacoes/{id:guid}/status", async (Guid id, StatusInput input, QuoteProcessingRepository processing) =>
+        routes.MapPatch("/solicitacoes/{id:guid}/status", async ([AsParameters] ChangeStatusRequest request, QuoteProcessingRepository processing) =>
         {
-            if (input.Status is not (QuoteStatus.Completed or QuoteStatus.Failed)) return Results.BadRequest(new { erro = "Status inválido para o workflow." });
-            return ToHttpResult(await processing.ChangeStatus(new(id, input.Status, input.Erro, "n8n")));
+            if (request.Input.Status is not (QuoteStatus.Completed or QuoteStatus.Failed)) return Results.BadRequest(new { erro = "Status inválido para o workflow." });
+            return ToHttpResult(await processing.ChangeStatus(new()
+            {
+                Id = request.Id, NextStatus = request.Input.Status, Error = request.Input.Erro, Source = "n8n"
+            }));
         });
         routes.MapGet("/solicitacoes/{id:guid}/mensagens", async (Guid id, QuoteMessageService messages) =>
         {

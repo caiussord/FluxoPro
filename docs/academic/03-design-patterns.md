@@ -1,43 +1,34 @@
-# Padrões de projeto aplicados
+# Padrões de projeto
 
-## Builder — criação de objeto (padrão criacional)
+Os padrões foram aplicados a necessidades concretas: construir mensagens a partir de dados e templates, isolar a comunicação com o n8n e decidir transições conforme o estado do pedido.
 
-**Objetivo:** construir o documento do pedido a partir de dados persistidos, sem espalhar a montagem de seus campos pela renderização. `QuoteDocumentBuilder` é a classe construtora concreta; `QuoteDocument` é o produto. Não há interface de builder porque só existe uma construção documentada.
+## Builder — padrão criacional
 
-Trecho real de `src/FluxoPro.Api/Services/QuoteDocumentBuilder.cs`, classe `QuoteDocumentBuilder`, métodos `ForQuote` e `Build`:
+**Objetivo e problema:** montar uma mensagem com assunto, corpo, texto e HTML sem espalhar essas etapas pelo serviço que busca os dados. Em [`EmailMessageBuilder`](../../src/FluxoPro.Api/Services/EmailMessageBuilder.cs), `ForQuote` informa o pedido, `UsingTemplate` informa o modelo e `Build` produz um `ComposedMessage` completo. [`QuoteMessageService.Compose`](../../src/FluxoPro.Api/Services/QuoteMessageService.cs) usa a sequência:
 
 ```csharp
-public QuoteDocumentBuilder ForQuote(Quote quote)
-{
-    _quote = quote;
-    return this;
-}
-
-public QuoteDocument Build()
-{
-    var quote = _quote ?? throw new InvalidOperationException("Solicitação obrigatória para gerar o documento.");
-    return new QuoteDocument
-    {
-        Protocol = quote.Id,
-        RequestedAt = quote.CriadoEm,
-        CustomerName = quote.Nome,
-        CustomerEmail = quote.Email,
-        Service = quote.Servico,
-        Quantity = quote.Quantidade,
-        UnitPrice = quote.Quantidade > 0 ? quote.ValorEstimado / quote.Quantidade : 0m,
-        Total = quote.ValorEstimado,
-        Description = quote.Descricao
-    };
-}
+return availableTemplates.ToDictionary(template => template.Chave,
+    template => new EmailMessageBuilder().ForQuote(quote).UsingTemplate(template).Build());
 ```
 
-`PdfService.GeneratePdf` chama `new QuoteDocumentBuilder().ForQuote(quote).Build()`. `EmailMessageBuilder` aplica a mesma construção encadeada a assunto e corpo; as versões HTML e texto saem do mesmo pedido e template. A extensão possível é adicionar etapas ou produtos de documento sem modificar a persistência. O polimorfismo não é elemento necessário neste Builder concreto; não há interface fictícia.
+**Destaque:** `ForQuote(quote) → UsingTemplate(template) → Build()` separa as entradas da criação do produto. `Build` exige ambas as entradas e chama `EmailComposer.ComposeText` e `ComposeHtml`, de modo que o resultado reúne as duas versões da mensagem. O serviço consumidor apenas obtém pedido e templates.
 
-## Adapter — integração (padrão estrutural)
+**Participantes:** `QuoteMessageService` é o cliente, `EmailMessageBuilder` é o construtor e `ComposedMessage` é o produto. O serviço depende da construção em etapas, sem montar assunto, texto e HTML por conta própria. Um novo campo no produto pode ser acrescentado à construção sem espalhar essa regra pelo consumidor.
 
-**Objetivo:** adaptar a chamada HTTP do n8n ao contrato usado pelo dispatcher. `IAutomationService` é a abstração, `N8nAutomationAdapter` é a classe concreta, e o serviço externo é o webhook n8n.
+Esta é uma forma simplificada do Builder: não há interface de builder nem Director separado. O encadeamento `ForQuote`, `UsingTemplate` e `Build` expressa as etapas usadas pelo fluxo real.
 
-Trecho real de `src/FluxoPro.Api/Infrastructure/Automation/N8nAutomationAdapter.cs`, método `DispatchAsync`:
+```mermaid
+flowchart LR
+    Q[Quote] --> B[EmailMessageBuilder]
+    T[EmailTemplate] --> B
+    B -->|Build| M[ComposedMessage]
+```
+
+Como exemplo complementar, [`QuoteDocumentBuilder`](../../src/FluxoPro.Api/Services/QuoteDocumentBuilder.cs) recebe um `Quote` e constrói `QuoteDocument`, usado por `PdfService.GeneratePdf`. Há uma construção concreta para cada produto; o padrão não exige uma interface de builder quando não existe outra família de construção.
+
+## Adapter — padrão estrutural
+
+**Objetivo e problema:** a coordenação das entregas precisa enviar um evento, mas não precisa conhecer URL, cabeçalhos ou detalhes do cliente HTTP. [`IAutomationService`](../../src/FluxoPro.Api/Infrastructure/Automation/IAutomationService.cs) define `Enabled` e `DispatchAsync`. [`N8nAutomationAdapter.DispatchAsync`](../../src/FluxoPro.Api/Infrastructure/Automation/N8nAutomationAdapter.cs) adapta esse contrato ao webhook do n8n:
 
 ```csharp
 using var request = new HttpRequestMessage(HttpMethod.Post, configuration["FLUXOPRO_N8N_WEBHOOK_URL"]);
@@ -47,28 +38,36 @@ using var response = await clients.CreateClient("webhook").SendAsync(request, ca
 return response.IsSuccessStatusCode;
 ```
 
-`WebhookDispatcher` usa `IAutomationService` polimorficamente e não conhece cabeçalho, URL ou `HttpClient`. Uma implementação alternativa pode substituir o adapter na composição de `Program.cs`. O teste `AdapterTests` usa um handler HTTP controlado para conferir payload e cabeçalho sem chamar n8n real. O fluxo atravessa serviço em segundo plano, contrato de infraestrutura, adapter HTTP e API externa.
+**Linha relevante:** `clients.CreateClient("webhook").SendAsync` realiza a chamada HTTP; `QuoteDispatchService.SendToAutomation` chama `automation.DispatchAsync(id, cancellationToken)` pelo contrato. **Participantes:** `QuoteDispatchService` é o cliente, `IAutomationService` é a interface esperada, `N8nAutomationAdapter` é o adapter e o webhook n8n é o serviço adaptado. Outra implementação pode ocupar essa fronteira por injeção de dependências, sem alterar a lógica de tentativas; o teste `DispatchServiceAcceptsAlternativeAutomationImplementation` exercita essa substituição localmente.
 
-## State — ciclo de vida (padrão comportamental)
+```mermaid
+flowchart LR
+    D[QuoteDispatchService] --> I[IAutomationService]
+    I --> A[N8nAutomationAdapter]
+    A --> H[Webhook n8n]
+```
 
-**Objetivo:** representar as regras de transição por estado de pedido. `IQuoteState` define `CanTransition` e `CanRetry`; `ReceivedState`, `ProcessingState`, `CompletedState`, `FailedState` e `UnknownState` são implementações concretas. `QuoteStates.ForStatus` seleciona a implementação, e `QuoteProcessingRepository.ChangeStatus` usa o contrato de forma polimórfica.
+## State — padrão comportamental
 
-Trecho real de `src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs`, método `ChangeStatus`:
+**Objetivo e problema:** as ações permitidas dependem do estado atual e da existência do PDF. [`IQuoteState`](../../src/FluxoPro.Api/Models/QuoteStates.cs) declara `CanTransition` e `CanRetry`; `ReceivedState`, `ProcessingState`, `CompletedState`, `FailedState` e `UnknownState` implementam regras distintas. [`QuoteProcessingRepository.ChangeStatus`](../../src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs) seleciona a regra pelo estado persistido:
 
 ```csharp
 if (!QuoteStates.ForStatus(current.Value.Status).CanTransition(change.NextStatus, current.Value.PdfGenerated))
     return ChangeResult.Conflict;
 ```
 
-Trecho real de `src/FluxoPro.Api/Models/QuoteStates.cs`, classe `ProcessingState`:
+**Linha relevante:** `ForStatus(...).CanTransition(...)` é a chamada polimórfica. **Participantes:** `QuoteProcessingRepository` exerce o papel de contexto ao consultar a regra, `IQuoteState` é a interface, e `ReceivedState`, `ProcessingState`, `CompletedState`, `FailedState` e `UnknownState` são os estados concretos. `ProcessingState` só permite concluir se o PDF já foi gerado; `FailedState` permite reenvio apenas antes do PDF. A implementação seleciona o estado a partir do valor persistido em cada operação, em vez de manter uma referência interna a um estado mutável como em uma estrutura clássica de Context. Acrescentar um estado também exige atualizar `QuoteStates.ForStatus`.
 
-```csharp
-public bool CanTransition(string next, bool pdfGenerated) =>
-    next == QuoteStatus.Failed || next == QuoteStatus.Completed && pdfGenerated;
+```mermaid
+stateDiagram-v2
+    state "Em processamento" as Processamento
+    state "Concluída" as Concluida
+    [*] --> Recebida
+    Recebida --> Processamento: iniciar
+    Recebida --> Falha: tentativas esgotadas
+    Processamento --> Concluida: PDF gerado
+    Processamento --> Falha: erro ou tempo esgotado
+    Falha --> Recebida: reenvio sem PDF
 ```
 
-Adicionar um novo estado exige uma implementação e registro em `ForStatus`; não há troca automática sem essa alteração explícita. `DispatchResult` e `ExpireStale` fazem as transições `Recebida → Falha` e `Em processamento → Falha` diretamente no SQL para preservar guarda, contagem de tentativas e histórico na mesma transação. Ambas são permitidas pelo contrato `IQuoteState`. O teste de expiração e os testes de webhook conferem essa consistência; a decisão está detalhada em [arquitetura](04-arquitetura-integracoes.md).
-
-## Arquitetura em camadas e histórico
-
-Endpoints HTTP chamam serviços e repositórios; a construção de documentos pertence à camada de serviços, a automação externa à infraestrutura e os estados ao modelo. O commit base `df67665` pode ser consultado com `git show` para comparar o antigo `QuoteRepository` e o antigo `WebhookDispatcher` com os arquivos citados acima. Builder, Adapter e State permanecem padrões distintos, sem reimplementação nesta revisão final.
+`DispatchResult` e `ExpireStale` fazem duas transições diretamente em SQL: `Recebida → Falha` e `Em processamento → Falha`. As condições do `UPDATE` e o histórico ficam na mesma transação, preservando atomicidade diante de entregas concorrentes. Essas transições são permitidas pelos estados correspondentes e têm testes específicos. O diagrama resume as mudanças de estado; a geração do PDF, isoladamente, não conclui o pedido.

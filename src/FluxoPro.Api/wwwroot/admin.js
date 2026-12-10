@@ -28,11 +28,18 @@ async function api(path, options = {}) {
     ...options,
     headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), 'X-FluxoPro-Admin': '1', ...(options.headers || {}) }
   });
-  if (response.status === 401) { showLogin(); throw new Error(path === '/login' ? 'Senha incorreta.' : 'Sessão encerrada. Entre novamente.'); }
+  if (response.status === 401) {
+    showLogin();
+    throw new Error(path === '/login' ? 'Senha incorreta.' : 'Sessão encerrada. Entre novamente.');
+  }
   if (response.status === 429) throw new Error('Muitas tentativas de acesso. Aguarde até 5 minutos e tente novamente.');
   if (!response.ok) {
     let detail = null;
-    try { detail = await response.json(); } catch { /* resposta vazia */ }
+    try {
+      detail = await response.json();
+    } catch {
+      // A resposta pode não ter corpo JSON.
+    }
     throw new Error(detail?.erro || detail?.detail || `Erro HTTP ${response.status}`);
   }
   return response.status === 204 ? null : response;
@@ -49,11 +56,13 @@ function showAdmin() {
   showSection('overview');
 }
 function statusBadge(status) {
-  const badge = document.createElement('span'); badge.className = 'status';
+  const badge = document.createElement('span');
+  badge.className = 'status';
   if (status === 'Concluída') badge.classList.add('done');
   if (status === 'Falha') badge.classList.add('failed');
   if (status === 'Em processamento') badge.classList.add('processing');
-  badge.textContent = status; return badge;
+  badge.textContent = status;
+  return badge;
 }
 function tableCell(text) {
   const cell = document.createElement('td');
@@ -65,47 +74,76 @@ function rowFor(quote, recent = false) {
   row.append(tableCell(quote.nome), tableCell(quote.servico));
   if (!recent) row.append(tableCell(currency(quote.valorEstimado)));
   row.append(tableCell(date(quote.criadoEm)));
-  const status = document.createElement('td'); status.append(statusBadge(quote.status)); row.append(status);
-  const action = document.createElement('td'); const button = document.createElement('button');
-  button.type = 'button'; button.textContent = 'Detalhes';
-  button.addEventListener('click', async () => { await showSection('quotes'); await openDetail(quote.id); });
-  action.append(button); row.append(action); return row;
+  const status = document.createElement('td');
+  status.append(statusBadge(quote.status));
+  row.append(status);
+  const action = document.createElement('td');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Detalhes';
+  button.addEventListener('click', async () => {
+    await showSection('quotes');
+    await openDetail(quote.id);
+  });
+  action.append(button);
+  row.append(action);
+  return row;
 }
 async function loadOverview() {
   const [statsResponse, quotesResponse] = await Promise.all([api('/overview'), api('/quotes?page=1')]);
-  const stats = await statsResponse.json(); const quotes = await quotesResponse.json();
+  const stats = await statsResponse.json();
+  const quotes = await quotesResponse.json();
   $('#stat-total').textContent = stats.Total;
   $('#stat-done').textContent = stats['Concluída'];
   $('#stat-pending').textContent = stats['Recebida'] + stats['Em processamento'];
   $('#stat-failed').textContent = stats['Falha'];
   $('#recent-rows').replaceChildren(...quotes.items.slice(0, 5).map(q => rowFor(q, true)));
   if (!quotes.items.length) {
-    const row = document.createElement('tr'); const cell = tableCell('Ainda não há solicitações. Os novos pedidos aparecerão aqui.'); cell.colSpan = 5; row.append(cell); $('#recent-rows').append(row);
+    const row = document.createElement('tr');
+    const cell = tableCell('Ainda não há solicitações. Os novos pedidos aparecerão aqui.');
+    cell.colSpan = 5;
+    row.append(cell);
+    $('#recent-rows').append(row);
   }
 }
 async function loadQuotes() {
   const params = new URLSearchParams({ page: String(currentPage), search: $('#search').value.trim(), status: $('#status-filter').value, sort: $('#sort-filter').value });
   const response = await api('/quotes?' + params);
-  const result = await response.json(); currentTotal = result.total;
+  const result = await response.json();
+  currentTotal = result.total;
   $('#quote-rows').replaceChildren(...result.items.map(q => rowFor(q)));
   $('#page-info').textContent = `Página ${currentPage} · ${currentTotal} pedido(s)`;
   $('#prev-page').disabled = currentPage <= 1;
   $('#next-page').disabled = currentPage * 20 >= currentTotal;
   if (!result.items.length) {
-    const row = document.createElement('tr'); const cell = tableCell('Nenhuma solicitação encontrada.'); cell.colSpan = 6; row.append(cell); $('#quote-rows').append(row);
+    const row = document.createElement('tr');
+    const cell = tableCell('Nenhuma solicitação encontrada.');
+    cell.colSpan = 6;
+    row.append(cell);
+    $('#quote-rows').append(row);
   }
 }
 async function refreshQuotes() {
   notice('Carregando solicitações…', 'loading');
-  try { await loadQuotes(); notice(); }
-  catch (error) { notice(`Não foi possível carregar as solicitações. ${error.message}`, 'error'); }
+  try {
+    await loadQuotes();
+    notice();
+  } catch (error) {
+    notice(`Não foi possível carregar as solicitações. ${error.message}`, 'error');
+  }
 }
 function field(label, value) {
-  const item = document.createElement('div'), caption = document.createElement('span'), strong = document.createElement('strong');
-  caption.textContent = label; strong.textContent = value || '—'; item.append(caption, strong); return item;
+  const item = document.createElement('div');
+  const caption = document.createElement('span');
+  const strong = document.createElement('strong');
+  caption.textContent = label;
+  strong.textContent = value || '—';
+  item.append(caption, strong);
+  return item;
 }
 function renderQuoteDetails(quote) {
-  const grid = document.createElement('div'); grid.className = 'detail-grid';
+  const grid = document.createElement('div');
+  grid.className = 'detail-grid';
   grid.append(field('Protocolo', quote.id), field('Status', quote.status), field('Nome', quote.nome), field('E-mail', quote.email), field('Telefone', quote.telefone), field('Serviço', quote.servico), field('Quantidade', String(quote.quantidade)), field('Valor estimado', currency(quote.valorEstimado)), field('Descrição', quote.descricao), field('Último erro', quote.ultimoErro));
   $('#detail-content').replaceChildren(grid);
 }
@@ -185,11 +223,15 @@ async function loadTemplates() {
 }
 async function showSection(name) {
   currentSection = name;
-  document.querySelectorAll('.section').forEach(section => { section.hidden = section.id !== 'section-' + name; });
+  document.querySelectorAll('.section').forEach(section => {
+    section.hidden = section.id !== 'section-' + name;
+  });
   document.querySelectorAll('[data-section]').forEach(button => button.classList.toggle('active', button.dataset.section === name));
-  $('#workspace-nav').classList.remove('is-open'); $('#nav-toggle').setAttribute('aria-expanded', 'false');
+  $('#workspace-nav').classList.remove('is-open');
+  $('#nav-toggle').setAttribute('aria-expanded', 'false');
   const titles = { overview: ['Visão geral', 'Acompanhe os pedidos e o andamento da automação.'], quotes: ['Solicitações', 'Busque pedidos e consulte o histórico de cada um.'], services: ['Serviços e preços', 'Configure os valores usados nos próximos orçamentos.'], templates: ['E-mails', 'Edite as mensagens enviadas pelo workflow.'] };
-  $('#page-title').textContent = titles[name][0]; $('#page-subtitle').textContent = titles[name][1];
+  $('#page-title').textContent = titles[name][0];
+  $('#page-subtitle').textContent = titles[name][1];
   notice('Carregando dados…', 'loading');
   try {
     if (name === 'overview') await loadOverview();
@@ -197,24 +239,62 @@ async function showSection(name) {
     if (name === 'services') await loadServices();
     if (name === 'templates') await loadTemplates();
     if (currentSection === name) notice();
-  } catch (error) { if (currentSection === name) notice(`Não foi possível carregar os dados. ${error.message}`, 'error'); }
+  } catch (error) {
+    if (currentSection === name)
+      notice(`Não foi possível carregar os dados. ${error.message}`, 'error');
+  }
 }
 
 $('#login-form').addEventListener('submit', async event => {
-  event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true;
-  try { await api('/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) }); $('#password').value = ''; $('#login-message').textContent = ''; showAdmin(); }
-  catch (error) { $('#login-message').textContent = error.message; $('#login-message').className = 'inline-message error'; }
-  finally { button.disabled = false; }
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  try {
+    await api('/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+    $('#password').value = '';
+    $('#login-message').textContent = '';
+    showAdmin();
+  } catch (error) {
+    $('#login-message').textContent = error.message;
+    $('#login-message').className = 'inline-message error';
+  } finally {
+    button.disabled = false;
+  }
 });
 document.querySelectorAll('[data-section]').forEach(button => button.addEventListener('click', () => showSection(button.dataset.section)));
-$('#nav-toggle').addEventListener('click', () => { const open = $('#workspace-nav').classList.toggle('is-open'); $('#nav-toggle').setAttribute('aria-expanded', String(open)); });
-$('#filter-button').addEventListener('click', () => { currentPage = 1; refreshQuotes(); });
-$('#search').addEventListener('keydown', event => { if (event.key === 'Enter') { currentPage = 1; refreshQuotes(); } });
-$('#sort-filter').addEventListener('change', () => { currentPage = 1; refreshQuotes(); });
-$('#prev-page').addEventListener('click', () => { if (currentPage > 1) { currentPage--; refreshQuotes(); } });
-$('#next-page').addEventListener('click', () => { if (currentPage * 20 < currentTotal) { currentPage++; refreshQuotes(); } });
-$('#close-detail').addEventListener('click', () => { $('#quote-detail').hidden = true; });
-$('#logout').addEventListener('click', async () => { try { await api('/logout', { method: 'POST' }); } finally { showLogin(); } });
+$('#nav-toggle').addEventListener('click', () => {
+  const open = $('#workspace-nav').classList.toggle('is-open');
+  $('#nav-toggle').setAttribute('aria-expanded', String(open));
+});
+function resetAndRefreshQuotes() {
+  currentPage = 1;
+  refreshQuotes();
+}
+$('#filter-button').addEventListener('click', resetAndRefreshQuotes);
+$('#search').addEventListener('keydown', event => {
+  if (event.key === 'Enter') resetAndRefreshQuotes();
+});
+$('#sort-filter').addEventListener('change', resetAndRefreshQuotes);
+$('#prev-page').addEventListener('click', () => {
+  if (currentPage <= 1) return;
+  currentPage--;
+  refreshQuotes();
+});
+$('#next-page').addEventListener('click', () => {
+  if (currentPage * 20 >= currentTotal) return;
+  currentPage++;
+  refreshQuotes();
+});
+$('#close-detail').addEventListener('click', () => {
+  $('#quote-detail').hidden = true;
+});
+$('#logout').addEventListener('click', async () => {
+  try {
+    await api('/logout', { method: 'POST' });
+  } finally {
+    showLogin();
+  }
+});
 $('#export-csv').addEventListener('click', async () => {
   try {
     const params = new URLSearchParams({ search: $('#search').value.trim(), status: $('#status-filter').value, sort: $('#sort-filter').value });

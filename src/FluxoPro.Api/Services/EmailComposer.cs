@@ -4,7 +4,12 @@ using FluxoPro.Api.Models;
 
 namespace FluxoPro.Api.Services;
 
-public sealed record EmailContent(Quote Quote, string Message, bool ForTeam);
+public sealed record EmailContent
+{
+    public Quote Quote { get; init; } = null!;
+    public string Message { get; init; } = null!;
+    public bool ForTeam { get; init; }
+}
 
 public static class EmailComposer
 {
@@ -12,7 +17,7 @@ public static class EmailComposer
 
     public static string ComposeText(EmailContent content)
     {
-        var (quote, message, team) = content;
+        var (quote, message, team) = (content.Quote, content.Message, content.ForTeam);
         var title = team ? "NOVO PEDIDO PARA A EQUIPE" : "SOLICITAÇÃO REGISTRADA";
         return $"""
             FLUXOPRO | {title}
@@ -33,7 +38,7 @@ public static class EmailComposer
 
     public static string ComposeHtml(EmailContent content)
     {
-        var (quote, message, team) = content;
+        var (quote, message, team) = (content.Quote, content.Message, content.ForTeam);
         var title = team ? "Novo pedido registrado." : "Recebemos sua solicitação.";
         var intro = team ? "A equipe já pode acompanhar o pedido no painel." : "Seu pedido foi registrado. Guarde o protocolo para referência.";
         var note = team ? "Consulte o painel administrativo para ver os detalhes e o histórico." : "O PDF demonstrativo segue anexo a esta mensagem.";

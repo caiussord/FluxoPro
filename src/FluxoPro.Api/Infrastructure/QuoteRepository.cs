@@ -5,8 +5,21 @@ using static FluxoPro.Api.Infrastructure.SqliteDatabase;
 
 namespace FluxoPro.Api.Infrastructure;
 
-public sealed record CreateQuoteCommand(CreateQuote Quote, string IdempotencyKey, string PayloadHash, decimal UnitPrice);
-public sealed record QuoteSearch(string? Search, string? Status, int Page, int PageSize, string Sort = "newest");
+public sealed record CreateQuoteCommand
+{
+    public CreateQuote Quote { get; init; } = null!;
+    public string IdempotencyKey { get; init; } = null!;
+    public string PayloadHash { get; init; } = null!;
+    public decimal UnitPrice { get; init; }
+}
+public sealed record QuoteSearch
+{
+    public string? Search { get; init; }
+    public string? Status { get; init; }
+    public int Page { get; init; }
+    public int PageSize { get; init; }
+    public string Sort { get; init; } = "newest";
+}
 
 public sealed class QuoteRepository
 {
@@ -30,16 +43,17 @@ public sealed class QuoteRepository
         }
 
         var newId = await InsertQuote(transaction, command);
-        await QuoteHistoryWriter.Add(transaction, new(newId, null, QuoteStatus.Received, "formulário", null));
+        await QuoteHistoryWriter.Add(transaction, new()
+        {
+            QuoteId = newId, ToStatus = QuoteStatus.Received, Source = "formulário"
+        });
         transaction.Commit();
         return (await Get(newId), false, false);
     }
 
     private static async Task<(Guid? Id, bool Conflict)> FindExisting(SqliteTransaction transaction, CreateQuoteCommand command)
     {
-        using var find = Command(transaction.Connection!, new(
-            "SELECT id,payload_hash FROM quotes WHERE idem_key=$key", transaction,
-            ("$key", command.IdempotencyKey)));
+        using var find = Command(transaction.Connection!, new SqlStatement { Text = "SELECT id,payload_hash FROM quotes WHERE idem_key=$key", Transaction = transaction, Parameters = [("$key", command.IdempotencyKey)] });
         using var reader = await find.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) return (null, false);
         return (Guid.Parse(reader.GetString(0)), reader.GetString(1) != command.PayloadHash);
@@ -50,31 +64,35 @@ public sealed class QuoteRepository
         var quote = command.Quote;
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow.ToString("O");
-        using var insert = Command(transaction.Connection!, new("""
+        using var insert = Command(transaction.Connection!, new SqlStatement { Text = """
             INSERT INTO quotes(id,name,email,phone,service,description,quantity,value,status,created,updated,idem_key,payload_hash,next_dispatch)
             VALUES($id,$n,$e,$phone,$s,$d,$q,$v,'Recebida',$now,$now,$key,$hash,$now)
-            """, transaction, ("$id", id.ToString()), ("$n", quote.Nome), ("$e", quote.Email),
-            ("$phone", quote.Telefone), ("$s", quote.Servico), ("$d", quote.Descricao),
-            ("$q", quote.Quantidade),
-            ("$v", (command.UnitPrice * quote.Quantidade).ToString(CultureInfo.InvariantCulture)),
-            ("$now", now), ("$key", command.IdempotencyKey), ("$hash", command.PayloadHash)));
+            """, Transaction = transaction, Parameters = [("$id", id.ToString()), ("$n", quote.Nome), ("$e", quote.Email), ("$phone", quote.Telefone), ("$s", quote.Servico), ("$d", quote.Descricao), ("$q", quote.Quantidade), ("$v", (command.UnitPrice * quote.Quantidade).ToString(CultureInfo.InvariantCulture)), ("$now", now), ("$key", command.IdempotencyKey), ("$hash", command.PayloadHash)] });
         await insert.ExecuteNonQueryAsync();
         return id;
     }
 
-    private static Quote Read(SqliteDataReader reader) => new(
-        Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2),
-        reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4),
-        reader.GetString(5), reader.GetInt32(6),
-        decimal.Parse(reader.GetString(7), CultureInfo.InvariantCulture), reader.GetString(8),
-        DateTimeOffset.Parse(reader.GetString(9)), DateTimeOffset.Parse(reader.GetString(10)),
-        reader.GetInt32(11) == 1, reader.IsDBNull(12) ? null : reader.GetString(12));
+    private static Quote Read(SqliteDataReader reader) => new()
+    {
+        Id = Guid.Parse(reader.GetString(0)),
+        Nome = reader.GetString(1),
+        Email = reader.GetString(2),
+        Telefone = reader.IsDBNull(3) ? null : reader.GetString(3),
+        Servico = reader.GetString(4),
+        Descricao = reader.GetString(5),
+        Quantidade = reader.GetInt32(6),
+        ValorEstimado = decimal.Parse(reader.GetString(7), CultureInfo.InvariantCulture),
+        Status = reader.GetString(8),
+        CriadoEm = DateTimeOffset.Parse(reader.GetString(9)),
+        AtualizadoEm = DateTimeOffset.Parse(reader.GetString(10)),
+        PdfGerado = reader.GetInt32(11) == 1,
+        UltimoErro = reader.IsDBNull(12) ? null : reader.GetString(12)
+    };
 
     public async Task<Quote?> Get(Guid id)
     {
         using var connection = _database.OpenConnection();
-        using var command = Command(connection, new(
-            $"SELECT {QuoteColumns} FROM quotes WHERE id=$id", null, ("$id", id.ToString())));
+        using var command = Command(connection, new SqlStatement { Text = $"SELECT {QuoteColumns} FROM quotes WHERE id=$id", Parameters = [("$id", id.ToString())] });
         using var reader = await command.ExecuteReaderAsync();
         return await reader.ReadAsync() ? Read(reader) : null;
     }
@@ -90,7 +108,7 @@ public sealed class QuoteRepository
         using var connection = _database.OpenConnection();
         var total = await CountMatches(connection, normalized);
         var items = await ReadPage(connection, normalized);
-        return new(items, total, normalized.Page, normalized.PageSize);
+        return new() { Items = items, Total = total, Page = normalized.Page, PageSize = normalized.PageSize };
     }
 
     private const string SearchFilter = "WHERE ($status IS NULL OR status=$status) AND ($search IS NULL OR name LIKE $pattern OR email LIKE $pattern OR service LIKE $pattern OR id LIKE $pattern)";
@@ -104,8 +122,7 @@ public sealed class QuoteRepository
 
     private static async Task<int> CountMatches(SqliteConnection connection, QuoteSearch query)
     {
-        using var command = Command(connection, new(
-            "SELECT COUNT(*) FROM quotes " + SearchFilter, null, SearchParameters(query)));
+        using var command = Command(connection, new SqlStatement { Text = "SELECT COUNT(*) FROM quotes " + SearchFilter, Parameters = SearchParameters(query) });
         return Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
@@ -118,10 +135,8 @@ public sealed class QuoteRepository
             "value_asc" => "CAST(value AS REAL) ASC, created DESC, id DESC",
             _ => "created DESC, id DESC"
         };
-        using var command = Command(connection, new(
-            $"SELECT {QuoteColumns} FROM quotes {SearchFilter} ORDER BY {order} LIMIT $limit OFFSET $offset", null,
-            [..SearchParameters(query),
-                ("$limit", query.PageSize), ("$offset", (query.Page - 1) * query.PageSize)]));
+        using var command = Command(connection, new SqlStatement { Text = $"SELECT {QuoteColumns} FROM quotes {SearchFilter} ORDER BY {order} LIMIT $limit OFFSET $offset", Parameters = [..SearchParameters(query),
+                ("$limit", query.PageSize), ("$offset", (query.Page - 1) * query.PageSize)] });
         using var reader = await command.ExecuteReaderAsync();
         var items = new List<Quote>();
         while (await reader.ReadAsync())
@@ -132,7 +147,7 @@ public sealed class QuoteRepository
     public async Task<Dictionary<string, int>> Overview()
     {
         using var connection = _database.OpenConnection();
-        using var command = Command(connection, new("SELECT status,COUNT(*) FROM quotes GROUP BY status"));
+        using var command = Command(connection, new SqlStatement { Text = "SELECT status,COUNT(*) FROM quotes GROUP BY status" });
         using var reader = await command.ExecuteReaderAsync();
         var result = new Dictionary<string, int>
         {
@@ -154,15 +169,18 @@ public sealed class QuoteRepository
     public async Task<List<HistoryEntry>> History(Guid id)
     {
         using var connection = _database.OpenConnection();
-        using var command = Command(connection, new(
-            "SELECT at,from_status,to_status,source,detail FROM quote_history WHERE quote_id=$id ORDER BY id", null,
-            ("$id", id.ToString())));
+        using var command = Command(connection, new SqlStatement { Text = "SELECT at,from_status,to_status,source,detail FROM quote_history WHERE quote_id=$id ORDER BY id", Parameters = [("$id", id.ToString())] });
         using var reader = await command.ExecuteReaderAsync();
         var items = new List<HistoryEntry>();
         while (await reader.ReadAsync())
-            items.Add(new(DateTimeOffset.Parse(reader.GetString(0)),
-                reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2),
-                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+            items.Add(new()
+            {
+                Em = DateTimeOffset.Parse(reader.GetString(0)),
+                De = reader.IsDBNull(1) ? null : reader.GetString(1),
+                Para = reader.GetString(2),
+                Origem = reader.GetString(3),
+                Detalhe = reader.IsDBNull(4) ? null : reader.GetString(4)
+            });
         return items;
     }
 

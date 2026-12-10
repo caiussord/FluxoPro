@@ -9,7 +9,7 @@ public sealed class ServiceCatalogRepository(SqliteDatabase database)
     public async Task<Dictionary<string, decimal>> ActivePrices()
     {
         using var connection = database.OpenConnection();
-        using var command = Command(connection, new("SELECT name,price FROM services WHERE active=1 ORDER BY name"));
+        using var command = Command(connection, new SqlStatement { Text = "SELECT name,price FROM services WHERE active=1 ORDER BY name" });
         using var reader = await command.ExecuteReaderAsync();
         var prices = new Dictionary<string, decimal>();
         while (await reader.ReadAsync())
@@ -20,21 +20,23 @@ public sealed class ServiceCatalogRepository(SqliteDatabase database)
     public async Task<List<ServiceItem>> Services()
     {
         using var connection = database.OpenConnection();
-        using var command = Command(connection, new("SELECT name,price,active FROM services ORDER BY name"));
+        using var command = Command(connection, new SqlStatement { Text = "SELECT name,price,active FROM services ORDER BY name" });
         using var reader = await command.ExecuteReaderAsync();
         var services = new List<ServiceItem>();
         while (await reader.ReadAsync())
-            services.Add(new(reader.GetString(0), decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture), reader.GetInt32(2) == 1));
+            services.Add(new()
+            {
+                Nome = reader.GetString(0),
+                Preco = decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture),
+                Ativo = reader.GetInt32(2) == 1
+            });
         return services;
     }
 
     public async Task<bool> UpdateService(string name, PriceUpdate update)
     {
         using var connection = database.OpenConnection();
-        using var command = Command(connection, new(
-            "UPDATE services SET price=$price,active=$active WHERE name=$name", null,
-            ("$name", name), ("$price", update.Preco.ToString(CultureInfo.InvariantCulture)),
-            ("$active", update.Ativo ? 1 : 0)));
+        using var command = Command(connection, new SqlStatement { Text = "UPDATE services SET price=$price,active=$active WHERE name=$name", Parameters = [("$name", name), ("$price", update.Preco.ToString(CultureInfo.InvariantCulture)), ("$active", update.Ativo ? 1 : 0)] });
         return await command.ExecuteNonQueryAsync() > 0;
     }
 }

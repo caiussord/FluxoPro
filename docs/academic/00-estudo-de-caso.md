@@ -1,35 +1,35 @@
 # Estudo de caso: FluxoPro
 
-## Problema e solução
+## Contexto e problema
 
-Receber pedidos de orçamento por mensagens soltas dificulta identificar o pedido, calcular uma estimativa consistente e acompanhar seu andamento. O FluxoPro é uma aplicação demonstrativa que reúne formulário público, catálogo de serviços, persistência SQLite, painel administrativo, PDF e notificações automatizadas pelo n8n. Os preços e documentos são ilustrativos; não constituem proposta comercial.
+Pedidos de orçamento recebidos por canais dispersos podem perder contexto: a equipe precisa recuperar dados, refazer cálculos e descobrir em que etapa está cada atendimento. O FluxoPro propõe centralizar a entrada desses pedidos e automatizar as tarefas repetitivas de registro, geração de documento e comunicação. É uma aplicação demonstrativa de portfólio, com valores ilustrativos e sem resultados comerciais atribuídos a clientes.
 
-## Escopo e usuários
+## Solução e público-alvo
 
-- **Solicitante:** consulta os serviços, informa seus dados e recebe um protocolo após o envio.
-- **Equipe:** autentica-se no painel, consulta pedidos e histórico, altera preços e modelos de e-mail e baixa PDFs.
-- **Workflow n8n:** recebe o webhook, usa a API interna para iniciar e concluir o processamento, obtém PDF e mensagens e envia e-mails quando configurado.
+O sistema atende a equipes que recebem solicitações de serviços digitais, como sites, landing pages e automações. A pessoa solicitante escolhe um serviço, descreve sua necessidade e recebe um protocolo. A equipe consulta os pedidos no painel, acompanha o histórico, baixa o PDF e ajusta preços e modelos de e-mail para novos atendimentos.
 
-O login administrativo oferece senha local e, quando configurado, Google OpenID Connect para identidades cadastradas por *issuer* e *subject*. Microsoft e IA não fazem parte do produto.
+O **escopo interno** inclui formulário, API ASP.NET Core, cálculo da estimativa, persistência SQLite, painel administrativo, geração de PDF e controle dos estados do pedido. O **escopo externo** inclui o login federado Google, o webhook n8n e o envio de e-mails por SMTP configurado. O n8n executa o fluxo de comunicação; o Mailpit permite observar mensagens durante testes locais.
 
-## Regras de negócio observáveis
+## Funcionalidades e regras de negócio
 
-1. O catálogo fornece o preço unitário. O valor estimado é calculado no envio e armazenado com o pedido; alterações futuras do catálogo não recalculam pedidos anteriores (`QuoteSubmissionService.Submit`, `QuoteRepository.InsertQuote`).
-2. A chave de idempotência evita criar dois pedidos iguais e recusa o reuso com payload diferente (`QuoteRepository.FindExisting`).
-3. O estado começa em `Recebida`. A conclusão exige processamento e PDF gerado; uma falha só pode ser reenviada com segurança antes do PDF (`QuoteStates`, `QuoteProcessingRepository`).
-4. Cada mudança aceita de estado tem histórico; o dispatcher usa lease, limite de tentativas e expiração para lidar com falhas do webhook (`QuoteProcessingRepository`, `QuoteHistoryWriter`).
-5. O administrador autenticado pode consultar e editar o catálogo e os modelos; chamadas do workflow exigem a chave interna (`AdminEndpoints`, `InternalEndpoints`).
+O catálogo fornece o preço unitário no momento do envio. A estimativa é armazenada no pedido, de modo que uma alteração posterior do catálogo não modifique o valor já registrado. Uma chave de idempotência identifica a submissão: repetir a mesma chave e os mesmos dados retorna o pedido existente; reutilizá-la com dados diferentes gera conflito.
 
-## Objetos principais
+Todo pedido começa em `Recebida`. O processamento pode gerar o PDF e concluir o pedido; a conclusão exige que o PDF tenha sido marcado como gerado. Falhas são registradas e podem ser reenviadas antes da geração do PDF. As mudanças aceitas produzem entradas de histórico. O dispatcher usa leases e tentativas limitadas para evitar que instâncias concorrentes processem a mesma entrega ao mesmo tempo.
 
-| Objeto | Responsabilidade | Código |
-| --- | --- | --- |
-| `Quote` | Pedido, valor histórico e estado | `src/FluxoPro.Api/Models/QuoteModels.cs` |
-| `HistoryEntry` | Registro auditável das mudanças | `src/FluxoPro.Api/Models/QuoteModels.cs` |
-| `ServiceItem` | Serviço, preço e disponibilidade | `src/FluxoPro.Api/Models/QuoteModels.cs` |
-| `EmailTemplate` | Assunto e corpo editáveis | `src/FluxoPro.Api/Models/QuoteModels.cs` |
-| `QuoteDocument` | Dados imutáveis usados pelo PDF | `src/FluxoPro.Api/Services/QuoteDocumentBuilder.cs` |
+O painel aceita senha administrativa e, quando configurado, Google OpenID Connect. No login federado, a autorização confere os identificadores `issuer` e `subject` cadastrados, não apenas o endereço de e-mail. A API interna usada pelo n8n exige uma chave própria.
 
-## Limites
+## Objetos e sistemas envolvidos
 
-O repositório contém o workflow n8n em `automation/fluxopro-workflow.json`, mas não contém credenciais, banco local ou garantia de entrega de e-mail sem a infraestrutura configurada. Os testes automatizados cobrem regras da aplicação e contratos locais; a autenticação real Google e o envio externo dependem de serviços e credenciais locais.
+| Elemento | Papel no fluxo |
+| --- | --- |
+| [`Quote`](../../src/FluxoPro.Api/Models/QuoteModels.cs) | Dados do pedido, valor estimado e estado atual |
+| [`HistoryEntry`](../../src/FluxoPro.Api/Models/QuoteModels.cs) | Rastreabilidade das mudanças de estado |
+| [`ServiceItem`](../../src/FluxoPro.Api/Models/QuoteModels.cs) | Nome, preço e disponibilidade do serviço |
+| [`EmailTemplate`](../../src/FluxoPro.Api/Models/QuoteModels.cs) | Assunto e corpo editáveis das mensagens |
+| [`QuoteDocument`](../../src/FluxoPro.Api/Services/QuoteDocumentBuilder.cs) | Dados preparados para o PDF |
+| Google | Identificação federada do administrador |
+| n8n e SMTP | Processamento do workflow e envio das mensagens |
+
+O funcionamento de Google e do envio externo depende de credenciais e serviços configurados no ambiente. Os testes automatizados cobrem as regras da aplicação e os contratos locais; os resultados estão em [Testes](05-testes.md).
+
+Código-fonte: [github.com/caiussord/FluxoPro](https://github.com/caiussord/FluxoPro).

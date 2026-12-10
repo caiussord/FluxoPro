@@ -16,10 +16,12 @@ public enum QuoteSubmissionStatus
     Conflict
 }
 
-public sealed record QuoteSubmissionResult(
-    QuoteSubmissionStatus Status,
-    Quote? Quote = null,
-    Dictionary<string, string[]>? Errors = null);
+public sealed record QuoteSubmissionResult
+{
+    public QuoteSubmissionStatus Status { get; init; }
+    public Quote? Quote { get; init; }
+    public Dictionary<string, string[]>? Errors { get; init; }
+}
 
 public sealed class QuoteSubmissionService(QuoteRepository quotes, ServiceCatalogRepository catalog)
 {
@@ -27,16 +29,21 @@ public sealed class QuoteSubmissionService(QuoteRepository quotes, ServiceCatalo
     {
         var prices = await catalog.ActivePrices();
         var errors = QuoteValidation.Validate(input, prices);
-        if (errors.Count > 0) return new(QuoteSubmissionStatus.InvalidQuote, Errors: errors);
+        if (errors.Count > 0) return new() { Status = QuoteSubmissionStatus.InvalidQuote, Errors = errors };
         if (!Regex.IsMatch(idempotencyKey, "^[a-zA-Z0-9_-]{8,128}$"))
-            return new(QuoteSubmissionStatus.InvalidKey);
+            return new() { Status = QuoteSubmissionStatus.InvalidKey };
 
         var quote = Normalize(input);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(quote))));
-        var (stored, conflict, existing) = await quotes.Create(new(
-            quote, idempotencyKey, hash, prices[quote.Servico]));
-        if (conflict) return new(QuoteSubmissionStatus.Conflict);
-        return new(existing ? QuoteSubmissionStatus.Existing : QuoteSubmissionStatus.Created, stored);
+        var (stored, conflict, existing) = await quotes.Create(new()
+        {
+            Quote = quote,
+            IdempotencyKey = idempotencyKey,
+            PayloadHash = hash,
+            UnitPrice = prices[quote.Servico]
+        });
+        if (conflict) return new() { Status = QuoteSubmissionStatus.Conflict };
+        return new() { Status = existing ? QuoteSubmissionStatus.Existing : QuoteSubmissionStatus.Created, Quote = stored };
     }
 
     private static CreateQuote Normalize(CreateQuote quote) => quote with

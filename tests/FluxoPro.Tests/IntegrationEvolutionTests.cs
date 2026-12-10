@@ -54,10 +54,14 @@ public sealed class IntegrationEvolutionTests
     {
         Assert.Throws<InvalidOperationException>(() => new EmailMessageBuilder().Build());
         var now = DateTimeOffset.UtcNow;
-        var quote = new Quote(Guid.NewGuid(), "Ana", "ana@example.com", null, "Landing page",
-            "Descrição fictícia", 1, 500m, QuoteStatus.Received, now, now, false, null);
+        var quote = new Quote
+        {
+            Id = Guid.NewGuid(), Nome = "Ana", Email = "ana@example.com", Servico = "Landing page",
+            Descricao = "Descrição fictícia", Quantidade = 1, ValorEstimado = 500m,
+            Status = QuoteStatus.Received, CriadoEm = now, AtualizadoEm = now
+        };
         var message = new EmailMessageBuilder().ForQuote(quote)
-            .UsingTemplate(new EmailTemplate("cliente", "Pedido {{id}}", "Olá, {{nome}}"))
+            .UsingTemplate(new EmailTemplate { Chave = "cliente", Assunto = "Pedido {{id}}", Corpo = "Olá, {{nome}}" })
             .Build();
         Assert.Contains(quote.Id.ToString(), message.Assunto);
         Assert.Contains("Olá, Ana", message.Texto);
@@ -69,8 +73,12 @@ public sealed class IntegrationEvolutionTests
     {
         Assert.Throws<InvalidOperationException>(() => new QuoteDocumentBuilder().Build());
         var now = DateTimeOffset.UtcNow;
-        var quote = new Quote(Guid.NewGuid(), "Ana", "ana@example.com", null, "Landing page",
-            "Descrição fictícia", 2, 1000m, QuoteStatus.Received, now, now, false, null);
+        var quote = new Quote
+        {
+            Id = Guid.NewGuid(), Nome = "Ana", Email = "ana@example.com", Servico = "Landing page",
+            Descricao = "Descrição fictícia", Quantidade = 2, ValorEstimado = 1000m,
+            Status = QuoteStatus.Received, CriadoEm = now, AtualizadoEm = now
+        };
         var document = new QuoteDocumentBuilder().ForQuote(quote).Build();
         Assert.Equal(quote.Id, document.Protocol);
         Assert.Equal(500m, document.UnitPrice);
