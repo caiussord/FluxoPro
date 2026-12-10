@@ -10,7 +10,8 @@ public static class AdminAuthenticationEndpoints
 {
     public static void MapAdminAuthentication(this WebApplication app)
     {
-        app.MapPost("/api/admin/login", async (AdminLogin input, HttpContext context, IConfiguration configuration) =>
+        var configuration = app.Configuration;
+        app.MapPost("/api/admin/login", async (AdminLogin input, HttpContext context) =>
         {
             var expected = configuration["FLUXOPRO_ADMIN_PASSWORD"];
             if (string.IsNullOrWhiteSpace(expected) || expected.Length < 16)

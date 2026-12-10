@@ -2,10 +2,12 @@ using Microsoft.Data.Sqlite;
 
 namespace FluxoPro.Api.Infrastructure;
 
-public sealed record SqlStatement(
-    string Text,
-    SqliteTransaction? Transaction = null,
-    params (string Name, object? Value)[] Parameters);
+public sealed record SqlStatement
+{
+    public string Text { get; init; } = null!;
+    public SqliteTransaction? Transaction { get; init; }
+    public (string Name, object? Value)[] Parameters { get; init; } = [];
+}
 
 public sealed class SqliteDatabase
 {

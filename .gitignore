@@ -3,12 +3,33 @@
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.db3
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
 *.pdf
 !docs/exemplo-orcamento.pdf
 .env
 .env.*
 !.env.example
 node_modules/
+
+# Credenciais e configuracoes locais de execucao
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+secrets.json
+credentials.json
+client_secret*.json
+service-account*.json
+appsettings.Local.json
+appsettings.*.local.json
 
 # Documentação Markdown local; o README principal permanece versionado
 *.md
@@ -34,10 +55,16 @@ node_modules/
 # Arquivos gerados e configurações do editor
 *.zip
 *.log
+*.log.*
+logs/
 *.bak
 *.tmp
+*.temp
+*.swp
+*~
 **/TestResults/
 coverage/
+.cache/
 .vs/
 .vscode/
 .idea/
@@ -45,3 +72,25 @@ coverage/
 *.suo
 Thumbs.db
 .DS_Store
+
+# Ferramentas de IA e instrucoes pessoais de desenvolvimento
+**/.codex/
+**/.claude/
+**/.cursor/
+**/.continue/
+**/.gemini/
+**/.opencode/
+**/.windsurf/
+**/.roo/
+**/.aider*
+.mcp.json
+mcp.local.json
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+*.prompt.md
+*.session.jsonl
+*.chat.jsonl
+prompts.local/
+sessions.local/

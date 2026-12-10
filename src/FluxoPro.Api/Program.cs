@@ -14,10 +14,12 @@ builder.Services.AddSingleton<IQuoteDispatchQueue>(provider => provider.GetRequi
 builder.Services.AddSingleton<ServiceCatalogRepository>();
 builder.Services.AddSingleton<EmailTemplateRepository>();
 builder.Services.AddSingleton<QuoteSubmissionService>();
+builder.Services.AddSingleton<QuotePdfService>();
 builder.Services.AddSingleton<WorkflowPdfService>();
 builder.Services.AddSingleton<QuoteMessageService>();
 builder.Services.AddSingleton<PdfService>();
 builder.Services.AddSingleton<ExternalIdentityAuthorizer>();
+builder.Services.AddSingleton<QuoteDispatchService>();
 builder.Services.AddHostedService<WebhookDispatcher>();
 builder.Services.AddSingleton<IAutomationService, N8nAutomationAdapter>();
 builder.Services.AddHttpClient("webhook", client => client.Timeout = TimeSpan.FromSeconds(15));

@@ -1,32 +1,30 @@
-# Testes e resultados
+# Testes e validação
 
-## Execução inicial desta revisão
+Os testes automatizados usam xUnit e exercitam a aplicação por chamadas HTTP e por classes de domínio e infraestrutura. Eles verificam comportamento observável, como códigos de resposta, valores persistidos, histórico e conteúdo gerado.
 
-Na branch de trabalho, antes das correções finais, foram executados:
-
-| Comando | Resultado observado |
+| Área | Cenários cobertos |
 | --- | --- |
-| `dotnet restore FluxoPro.slnx` | Ambos os projetos restaurados |
-| `dotnet build FluxoPro.slnx --configuration Release` | Sucesso, 0 avisos e 0 erros |
-| `dotnet test FluxoPro.slnx --configuration Release` | 18 aprovados, 0 falhas, 0 ignorados |
-| `node --check src/FluxoPro.Api/wwwroot/app.js` | Sucesso |
-| `node --check src/FluxoPro.Api/wwwroot/admin.js` | Sucesso |
+| Pedidos | Validação, idempotência, preço histórico e busca |
+| Contrato HTTP | Ausência da chave de idempotência e binding de rota, corpo e cabeçalho nos endpoints |
+| Serialização | `CreateQuote` sem telefone opcional, nomes JSON e requisições HTTP após a conversão dos records |
+| Estados | Início, conclusão condicionada ao PDF, falha, reenvio e histórico |
+| Concorrência | Lease exclusivo, limite de tentativas, expiração e resposta tardia do webhook |
+| Administração | Autorização, edição de serviços e templates, exportação CSV e download de PDF |
+| Documentos | PDF, mensagens HTML e texto e construção pelos Builders |
+| Integrações | Contrato HTTP do adapter n8n, substituição local de `IAutomationService`, configuração Google OpenID Connect e autorização por `issuer`/`subject` |
 
-## Cenários automatizados
+`StaleProcessingExpiresOnlyThroughAllowedStateTransition` confirma que apenas o pedido vencido passa a `Falha` e recebe uma entrada de histórico. `DispatchResultCannotChangeQuoteAfterProcessingStarts` confirma que uma resposta atrasada não modifica um pedido já iniciado. Ambos estão em [`FluxoProTests.cs`](../../tests/FluxoPro.Tests/FluxoProTests.cs). [`AdapterTests.cs`](../../tests/FluxoPro.Tests/AdapterTests.cs) substitui a resposta HTTP externa por um handler controlado para conferir payload e cabeçalho.
 
-`FluxoProTests` exercita validação e idempotência, status e histórico, PDF, preço histórico, edição administrativa, templates, CSV, tentativas de webhook, lease concorrente e migração de banco. `IntegrationEvolutionTests` verifica o State, Builder, opções OpenID Connect do Google e autorização por *issuer*/*subject*. `AdapterTests` verifica o contrato HTTP enviado ao n8n com um handler controlado.
+## Resultado verificado
 
-Foram adicionados nesta revisão:
+| Comando | Resultado |
+| --- | --- |
+| `dotnet restore FluxoPro.slnx` | Restauração concluída |
+| `dotnet build FluxoPro.slnx --configuration Release` | Compilação concluída, sem avisos ou erros |
+| `dotnet test FluxoPro.slnx --configuration Release` | 22 aprovados, 0 falhas, 0 ignorados |
+| `node --check` nos arquivos `app.js` e `admin.js` | Ambos válidos |
+| Validação estrutural de `automation/fluxopro-workflow.json` | JSON válido, nós e conexões referenciados corretamente |
 
-- `StaleProcessingExpiresOnlyThroughAllowedStateTransition`: um pedido vencido passa de `Em processamento` para `Falha`, um pedido recente permanece em processamento, o histórico é escrito uma vez e nova varredura não duplica o registro.
-- `DispatchResultCannotChangeQuoteAfterProcessingStarts`: uma resposta atrasada do webhook não altera o pedido que já entrou em processamento nem acrescenta histórico indevido.
+A autenticação Google também foi testada com uma conta autorizada e outra sem permissão de acesso ao painel. Na suíte, essa integração usa dados fictícios para verificar a configuração e a regra de autorização; não faz login externo. O teste do adapter não executa o workflow n8n. Em uma execução local anterior, um pedido fictício concluiu o workflow com PDF e duas mensagens no Mailpit, uma com anexo. Isso demonstra o SMTP local, sem comprovar entrega a uma caixa externa. Uma avaliação ponta a ponta dessas integrações depende das credenciais e serviços configurados no ambiente.
 
-## Execução final
-
-Após as edições, foram executados novamente `dotnet restore FluxoPro.slnx`, `dotnet build FluxoPro.slnx --configuration Release` e `dotnet test FluxoPro.slnx --configuration Release`. Resultado: restauração atualizada, compilação com **0 avisos e 0 erros** e **20 testes aprovados, 0 falhas, 0 ignorados**. Os dois comandos `node --check` passaram e `git diff --check` não apontou erros de espaços.
-
-O arquivo `automation/fluxopro-workflow.json` foi analisado pelo Node.js: JSON válido, nove nós esperados e todas as referências entre conexões apontando para nós existentes. `docker compose ps` mostrou os containers n8n e Mailpit ativos; `GET /healthz` do n8n e `GET /api/v1/info` do Mailpit responderam HTTP 200. Essa verificação não executou o workflow nem enviou mensagens.
-
-## Limites dos testes
-
-O teste do adapter simula a resposta HTTP e não chama um n8n real. A suíte não usa credenciais Google reais nem envia e-mail para Gmail. O teste de configuração Google verifica PKCE e opções de validação; a autorização é testada com identidades fictícias. O workflow n8n e o SMTP devem ser verificados separadamente no ambiente local antes de alegar entrega de e-mail ponta a ponta.
+O pacote de criptografia recebido pela cadeia do OpenID Connect está fixado na versão corrigida `10.0.16` no projeto da API. O restore e os testes locais terminaram sem o aviso `NU1903` que aparecia com a versão transitiva anterior. Isso não substitui uma auditoria completa de dependências.

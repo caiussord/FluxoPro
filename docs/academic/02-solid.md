@@ -1,48 +1,48 @@
-# SOLID no FluxoPro
+# Princípios SOLID
 
-## SRP — Princípio da Responsabilidade Única
+O FluxoPro usa abstrações nas fronteiras em que há uma necessidade concreta de troca ou isolamento. SRP aparece na separação entre o ciclo do serviço hospedado, a coordenação das entregas e os repositórios. DIP, OCP e ISP aparecem nos contratos da automação e da fila. LSP foi revisado quanto à coerência desses contratos, sem tratá-lo como uma garantia geral para todas as classes.
 
-**Objetivo:** uma classe deve ter um motivo principal para mudar. `QuoteRepository` cuida de criação, consulta e listagem de pedidos; `ServiceCatalogRepository` cuida dos preços; `EmailTemplateRepository` cuida dos modelos; `QuoteProcessingRepository` cuida das transições e do despacho. A separação evita que uma alteração de template exija mexer na busca de pedidos.
+## SRP — responsabilidade única
 
-Trecho real de `src/FluxoPro.Api/Infrastructure/QuoteRepository.cs`, classe `QuoteRepository`, método `Search`:
+**Objetivo e problema:** separar motivos de mudança. Preços, modelos de e-mail, consultas de pedidos e processamento evoluem por razões diferentes. `QuoteRepository` concentra a persistência dos pedidos; `ServiceCatalogRepository`, `EmailTemplateRepository` e `QuoteProcessingRepository` cuidam das demais operações.
+
+Trecho de [`QuoteRepository.Search`](../../src/FluxoPro.Api/Infrastructure/QuoteRepository.cs):
 
 ```csharp
 var total = await CountMatches(connection, normalized);
 var items = await ReadPage(connection, normalized);
-return new(items, total, normalized.Page, normalized.PageSize);
+return new() { Items = items, Total = total, Page = normalized.Page, PageSize = normalized.PageSize };
 ```
 
-Antes, `git show df67665:src/FluxoPro.Api/Infrastructure/QuoteRepository.cs` mostra `ActivePrices`, `Templates`, `ChangeStatus`, `LeaseDue` e `DispatchResult` na mesma classe. A versão atual distribui as responsabilidades sem mudar o banco ou a API pública.
+**Linhas relevantes:** as chamadas `CountMatches` e `ReadPage` delimitam a busca. `Search` não edita preços nem modelos de e-mail. Isso permite mudar o catálogo sem misturar a alteração à consulta de solicitações.
 
-## DIP — Princípio da Inversão de Dependência
+## OCP — extensão sem modificar o consumidor
 
-**Objetivo:** o dispatcher depende de contratos para a fila e a automação, permitindo que o transporte n8n seja trocado ou simulado sem mudar sua lógica. Trecho real de `src/FluxoPro.Api/Infrastructure/WebhookDispatcher.cs`, classe `WebhookDispatcher`, construtor primário:
-
-```csharp
-public sealed class WebhookDispatcher(
-    IQuoteDispatchQueue queue,
-    IAutomationService automation,
-    ILogger<WebhookDispatcher> logger) : BackgroundService
-```
-
-As interfaces são `IQuoteDispatchQueue` em `QuoteProcessingRepository.cs` e `IAutomationService` em `Infrastructure/Automation/IAutomationService.cs`. As implementações são `QuoteProcessingRepository` e `N8nAutomationAdapter`; o vínculo fica na composição em `Program.cs`:
-
-```csharp
-builder.Services.AddSingleton<IQuoteDispatchQueue>(provider => provider.GetRequiredService<QuoteProcessingRepository>());
-builder.Services.AddSingleton<IAutomationService, N8nAutomationAdapter>();
-```
-
-Antes, `git show df67665:src/FluxoPro.Api/Infrastructure/WebhookDispatcher.cs` mostra o construtor recebendo `QuoteRepository`, `IHttpClientFactory` e `IConfiguration`, com a chamada HTTP dentro do dispatcher. A extração do adapter isola esse detalhe externo.
-
-## OCP e ISP como propriedades locais
-
-**OCP — aberto a extensão, fechado a modificação. Objetivo:** acrescentar outra forma de automação sem editar a lógica de despacho. A classe `WebhookDispatcher` usa `IAutomationService.DispatchAsync`; outra implementação do contrato pode ser registrada na composição sem mudar o loop. Trecho real de `src/FluxoPro.Api/Infrastructure/WebhookDispatcher.cs`, classe `WebhookDispatcher`, método `DispatchOne`:
+**Objetivo e problema:** permitir outra forma de entrega sem reescrever a coordenação das tentativas. `QuoteDispatchService.SendToAutomation` chama o contrato de automação:
 
 ```csharp
 var accepted = await automation.DispatchAsync(id, cancellationToken);
 ```
 
-**ISP — segregação de interfaces. Objetivo:** cada consumidor depende apenas das operações que utiliza. `IQuoteDispatchQueue` expõe só `ExpireStale`, `LeaseDue` e `DispatchResult`, as operações necessárias ao dispatcher. Ele não recebe toda a API de consulta, catálogo ou edição. Trecho real de `src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs`, interface `IQuoteDispatchQueue`, usada por `WebhookDispatcher.DispatchBatch` e `DispatchOne`:
+**Linha relevante:** `automation.DispatchAsync` usa [`IAutomationService`](../../src/FluxoPro.Api/Infrastructure/Automation/IAutomationService.cs). A implementação atual é [`N8nAutomationAdapter`](../../src/FluxoPro.Api/Infrastructure/Automation/N8nAutomationAdapter.cs); o teste `DispatchServiceAcceptsAlternativeAutomationImplementation` substitui esse contrato por uma implementação local sem mudar `QuoteDispatchService`. Uma troca de produção também exigiria alterar o registro em `Program.cs`.
+
+## LSP — substituição coerente
+
+**Objetivo e problema:** uma implementação deve cumprir o contrato esperado pelo consumidor. `IAutomationService` define a disponibilidade da automação e a tentativa de entrega:
+
+```csharp
+public interface IAutomationService
+{
+    bool Enabled { get; }
+    Task<bool> DispatchAsync(Guid quoteId, CancellationToken cancellationToken);
+}
+```
+
+**Linhas relevantes:** `Enabled` e `DispatchAsync` formam o contrato consumido por `QuoteDispatchService`. `N8nAutomationAdapter` devolve um resultado booleano para a entrega. O teste com `RecordingAutomation` mostra que outra implementação pode cumprir a mesma expectativa do consumidor. Isso verifica a substituição nesse contrato específico; a aplicação mantém somente o adapter n8n em produção.
+
+## ISP — interface específica para o consumidor
+
+**Objetivo e problema:** o coordenador de entregas não precisa depender de toda a API de pedidos. [`IQuoteDispatchQueue`](../../src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs) expõe somente as operações usadas por `QuoteDispatchService`:
 
 ```csharp
 public interface IQuoteDispatchQueue
@@ -53,8 +53,18 @@ public interface IQuoteDispatchQueue
 }
 ```
 
-Essas evidências são pontuais; não afirmam que todas as classes do sistema implementam integralmente OCP ou ISP. LSP não foi usado como evidência independente nesta avaliação.
+**Linhas relevantes:** os três métodos da interface correspondem às operações usadas por `QuoteDispatchService`. A interface não inclui busca, preços, PDF ou edição administrativa. `QuoteProcessingRepository` a implementa e também oferece operações próprias a outros consumidores.
 
-## Revisão das dependências concretas
+## DIP — dependência de abstrações
 
-`QuoteSubmissionService` depende dos repositórios de pedidos e catálogo, `QuoteMessageService` dos repositórios de pedidos e templates, e `WorkflowPdfService` dos repositórios de pedidos e processamento mais `PdfService`. Cada colaboração corresponde a uma operação real e já é exercitada pelos testes de integração. Não foi criada uma interface para cada classe concreta: há uma única implementação de cada uma e nenhum benefício comprovado de troca nesses três fluxos. O DIP demonstrado no dispatcher cobre a fronteira externa variável.
+**Objetivo e problema:** a coordenação das entregas não deve conhecer os detalhes HTTP do n8n nem a classe concreta da fila. O construtor de [`QuoteDispatchService`](../../src/FluxoPro.Api/Infrastructure/QuoteDispatchService.cs) expressa as duas dependências necessárias:
+
+```csharp
+public sealed class QuoteDispatchService(IQuoteDispatchQueue queue, IAutomationService automation)
+```
+
+**Linha relevante:** os dois parâmetros são contratos usados pelo fluxo; [`Program.cs`](../../src/FluxoPro.Api/Program.cs) associa as implementações `QuoteProcessingRepository` e `N8nAutomationAdapter` por injeção de dependências. O adapter contém URL, cabeçalho e cliente HTTP. Assim, uma troca de transporte não altera a coordenação das tentativas.
+
+## Dependências concretas avaliadas
+
+`QuoteSubmissionService` usa repositórios de pedidos e catálogo; `QuoteMessageService` usa pedidos e templates. `WorkflowPdfService` recebe `QuotePdfService` para localizar e gerar o documento e `QuoteProcessingRepository` para marcar o PDF. Essas dependências internas são concretas e têm uma implementação de produção. Os testes de integração exercitam seus efeitos. A fronteira variável com o n8n permanece abstraída; criar interfaces para todos os repositórios sem outro consumidor ou implementação acrescentaria contratos sem uma necessidade demonstrada.

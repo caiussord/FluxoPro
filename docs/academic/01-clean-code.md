@@ -1,42 +1,90 @@
-# Clean Code: evidências e decisões
+# Clean Code no FluxoPro
 
-## Nomes e responsabilidades
+Os exemplos abaixo vêm do código atual. Os caminhos indicam onde conferir a implementação completa; os trechos mostram apenas as linhas necessárias para cada critério.
 
-Os métodos nomeiam ações do domínio: `QuoteSubmissionService.Submit`, `QuoteProcessingRepository.ExpireStale`, `QuoteProcessingRepository.LeaseDue` e `QuoteHistoryWriter.Add`. Endpoints, serviços, repositórios e renderização têm arquivos próprios. A classe `QuoteRepository` antiga acumulava catálogo, modelos de e-mail, criação, busca, estados e despacho; a versão atual delega essas operações a repositórios específicos. Exemplo real do histórico:
+## Nomes significativos
 
-```text
-git show df67665:src/FluxoPro.Api/Infrastructure/QuoteRepository.cs
-  public async Task<Dictionary<string, decimal>> ActivePrices()
-  public async Task<List<EmailTemplate>> Templates()
-  public async Task DispatchResult(Guid id, string owner, bool success, string? error)
-
-Código atual:
-  ServiceCatalogRepository.ActivePrices()
-  EmailTemplateRepository.Templates()
-  QuoteProcessingRepository.DispatchResult(DispatchOutcome outcome)
-```
-
-## Funções e parâmetros
-
-Os métodos autorais de processamento recebem um objeto de domínio quando os campos formam uma operação: `ChangeStatus(ChangeQuoteStatus change)` e `DispatchResult(DispatchOutcome outcome)`. `SelectDueIds(transaction, limit)` e `ExpireOne(transaction, id)` mantêm até dois parâmetros. `QuoteRepository.Search(QuoteSearch query)` evita cinco argumentos soltos.
-
-Os handlers de `AdminAuthenticationEndpoints`, `AdminCatalogEndpoints`, `AdminQuoteEndpoints`, `PublicEndpoints` e `InternalEndpoints` são callbacks do ASP.NET Core. Em alguns, os três parâmetros representam dados diferentes fornecidos pelo framework: segmento de rota, corpo ou query e serviço por injeção. Exemplo real: `MapPut("/services/{name}", async (string name, PriceUpdate input, ServiceCatalogRepository catalog) => ...)`. Agrupá-los em uma classe artificial esconderia o contrato de binding. O construtor de `WebhookDispatcher` recebe fila, automação e logger para injeção de dependências; nenhum desses objetos é apenas um parâmetro de conveniência. Records como `Quote` e `HistoryEntry` representam dados persistidos e também não são funções procedurais.
-
-## Condições e aninhamento
-
-`ExternalIdentityAuthorizer.Authorize` retorna cedo sem issuer/subject e quando a identidade não está autorizada. O diagnóstico opcional foi extraído para `LogDeniedIdentity`, com guard clauses para configuração e ambiente. `QuoteProcessingRepository.ExpireStale` seleciona IDs, chama `ExpireOne` e registra histórico somente após atualização bem-sucedida; `LeaseDue` separa a seleção da atribuição do lease. `DatabaseInitializer.AddLeaseColumns` consulta as colunas existentes antes de adicionar apenas as ausentes.
+Em [`QuoteProcessingRepository`](../../src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs), o nome da operação descreve seu efeito e o tipo da entrada descreve o resultado de uma tentativa de entrega:
 
 ```csharp
-if (!configuration.GetValue<bool>("Authentication:Diagnostics:LogDeniedIdentity")) return;
-if (!string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase)) return;
+public async Task DispatchResult(DispatchOutcome outcome)
 ```
 
-Trecho: `src/FluxoPro.Api/Services/Authentication/ExternalIdentityAuthorizer.cs`, classe `ExternalIdentityAuthorizer`, método `LogDeniedIdentity`.
+`DispatchOutcome` reúne ID, dono do lease, sucesso e erro da mesma tentativa. `LeaseDue`, `ExpireStale` e `RetrySafe` também indicam ações verificáveis no fluxo, sem depender de comentários para explicar sua intenção.
 
-## Constantes, duplicação e formatação
+## Funções pequenas e responsabilidades
 
-`QuoteProcessingRepository` nomeia o limite de tentativas, o comprimento máximo do erro, a duração do lease, o intervalo de reenvio e o tempo de expiração. `WebhookDispatcher` nomeia o tamanho do lote e o intervalo de consulta. Os valores são os mesmos anteriores. `QuoteRepository.SearchParameters` fornece os mesmos parâmetros de filtro a `CountMatches` e `ReadPage`, mantendo a ordenação SQL restrita às opções conhecidas. `dotnet build` em Release e `git diff --check` verificam compilação e espaços; os resultados finais constam em [testes](05-testes.md).
+[`WebhookDispatcher`](../../src/FluxoPro.Api/Infrastructure/WebhookDispatcher.cs) controla o ciclo do serviço hospedado. [`QuoteDispatchService`](../../src/FluxoPro.Api/Infrastructure/QuoteDispatchService.cs) reserva pedidos, envia eventos e registra o resultado. A separação mantém o tratamento de falhas do ciclo fora da lógica de cada entrega:
 
-## Limites desta revisão
+```csharp
+private async Task DispatchCycle(CancellationToken cancellationToken)
+{
+    try
+    {
+        await dispatch.DispatchBatch(cancellationToken);
+    }
+    catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+    {
+        logger.LogError("Dispatcher interrompido nesta rodada: {Type}", exception.GetType().Name);
+    }
+}
+```
 
-O critério de dois parâmetros foi aplicado a funções de processamento selecionadas, sem alterar assinaturas impostas pelo ASP.NET Core, construtores de DI ou records de dados. Não há afirmação de que toda função do framework ou toda chamada de biblioteca siga esse limite.
+## Quantidade de parâmetros
+
+Os serviços aceitam dados que pertencem à mesma operação, sem agrupar colaboradores de injeção em uma classe apenas para esconder parâmetros. [`WorkflowPdfService`](../../src/FluxoPro.Api/Services/WorkflowPdfService.cs) recebe `QuotePdfService`, que localiza e gera o documento, e `QuoteProcessingRepository`, que marca sua geração no banco:
+
+```csharp
+public sealed class WorkflowPdfService(QuotePdfService documents, QuoteProcessingRepository processing)
+```
+
+Nos endpoints, `[AsParameters]` vincula valores da mesma requisição. O handler público recebe `SubmitQuoteRequest` e `QuoteSubmissionService`; o modelo contém corpo e chave de idempotência. Os 16 records que tinham construtores posicionais com mais de dois parâmetros usam agora propriedades `init`. Por exemplo, em [`QuoteModels.cs`](../../src/FluxoPro.Api/Models/QuoteModels.cs):
+
+```csharp
+public sealed record CreateQuote
+{
+    public string Nome { get; init; } = null!;
+    public string Email { get; init; } = null!;
+    public string? Telefone { get; init; }
+    public string Servico { get; init; } = null!;
+    public string Descricao { get; init; } = null!;
+    public int Quantidade { get; init; }
+    public bool Consentimento { get; init; }
+}
+```
+
+O telefone continua opcional no JSON. O teste `CreateQuoteJsonKeepsOptionalPhoneAndPropertyNames` verifica a desserialização sem esse campo e os nomes serializados. A análise sintática Roslyn percorreu declarações de métodos, construtores, funções locais e lambdas em `src/` e `tests/`: não encontrou assinaturas com mais de dois parâmetros nem estruturas de controle com mais de um nível de aninhamento. Essa verificação é sintática e não substitui a leitura do comportamento.
+
+## Duplicação
+
+[`QuoteRepository`](../../src/FluxoPro.Api/Infrastructure/QuoteRepository.cs) usa o mesmo filtro e os mesmos parâmetros na contagem e na página de resultados:
+
+```csharp
+var total = await CountMatches(connection, normalized);
+var items = await ReadPage(connection, normalized);
+return new() { Items = items, Total = total, Page = normalized.Page, PageSize = normalized.PageSize };
+```
+
+`CountMatches` e `ReadPage` usam `SearchFilter` e `SearchParameters`. Assim, mudar um critério de busca não exige copiar a condição SQL em dois lugares.
+
+## Condicionais e aninhamento
+
+[`QuoteProcessingRepository.ChangeStatus`](../../src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs) interrompe a operação antes do `UPDATE` quando o pedido não existe ou a transição é proibida:
+
+```csharp
+if (current is null) return ChangeResult.NotFound;
+if (!QuoteStates.ForStatus(current.Value.Status).CanTransition(change.NextStatus, current.Value.PdfGenerated))
+    return ChangeResult.Conflict;
+```
+
+O método conserva a leitura, a atualização condicional e o histórico na mesma transação. Os callbacks de composição do PDF têm lambdas aninhadas para descrever a árvore visual exigida pelo QuestPDF; não são uma cadeia de decisões de negócio.
+
+## Comentários e formatação
+
+No [`QuoteProcessingRepository`](../../src/FluxoPro.Api/Infrastructure/QuoteProcessingRepository.cs), o comentário antes da atualização de tentativas explica a relação entre uma regra de estado e a garantia atômica do SQL:
+
+```csharp
+// Received -> Failed is allowed by ReceivedState; SQL keeps the attempt limit and lease guard atomic.
+```
+
+Constantes como `MaxDispatchAttempts`, `LeaseDuration` e `PollInterval` dão nome aos limites operacionais. A indentação e o espaçamento seguem o estilo C# do projeto. A compilação e os testes registrados em [Testes](05-testes.md) verificam o código executável; a leitura das condições e dos nomes continua necessária para avaliar clareza.

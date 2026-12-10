@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FluxoPro.Api.Infrastructure.Automation;
+using FluxoPro.Api.Infrastructure;
 using Microsoft.Extensions.Configuration;
 
 namespace FluxoPro.Tests;
@@ -46,6 +47,53 @@ public sealed class AdapterTests
         }).Build();
         var adapter = new N8nAutomationAdapter(new FakeFactory(client), configuration);
         Assert.False(await adapter.DispatchAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DispatchServiceAcceptsAlternativeAutomationImplementation()
+    {
+        var id = Guid.NewGuid();
+        var queue = new RecordingQueue(id);
+        var automation = new RecordingAutomation();
+
+        await new QuoteDispatchService(queue, automation).DispatchBatch(CancellationToken.None);
+
+        Assert.Equal(1, queue.ExpirationCount);
+        Assert.Equal(id, automation.DispatchedId);
+        Assert.Equal(id, queue.Outcome?.Id);
+        Assert.True(queue.Outcome?.Success);
+    }
+
+    private sealed class RecordingQueue(Guid id) : IQuoteDispatchQueue
+    {
+        public int ExpirationCount { get; private set; }
+        public DispatchOutcome? Outcome { get; private set; }
+
+        public Task ExpireStale()
+        {
+            ExpirationCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task<List<Guid>> LeaseDue(string owner, int limit) => Task.FromResult(new List<Guid> { id });
+
+        public Task DispatchResult(DispatchOutcome outcome)
+        {
+            Outcome = outcome;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingAutomation : IAutomationService
+    {
+        public bool Enabled => true;
+        public Guid? DispatchedId { get; private set; }
+
+        public Task<bool> DispatchAsync(Guid quoteId, CancellationToken cancellationToken)
+        {
+            DispatchedId = quoteId;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeFactory(HttpClient client) : IHttpClientFactory

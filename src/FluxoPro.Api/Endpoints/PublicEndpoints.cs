@@ -1,8 +1,13 @@
 using FluxoPro.Api.Infrastructure;
 using FluxoPro.Api.Models;
 using FluxoPro.Api.Services;
+using Microsoft.AspNetCore.Mvc;
 
 namespace FluxoPro.Api.Endpoints;
+
+public sealed record SubmitQuoteRequest(
+    [FromBody] CreateQuote Input,
+    [FromHeader(Name = "Idempotency-Key")] string? IdempotencyKey);
 
 public static class PublicEndpoints
 {
@@ -10,9 +15,9 @@ public static class PublicEndpoints
     {
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         app.MapGet("/api/servicos", async (ServiceCatalogRepository catalog) => Results.Ok(await catalog.ActivePrices()));
-        app.MapPost("/api/solicitacoes", async (CreateQuote input, HttpRequest request, QuoteSubmissionService submissions) =>
+        app.MapPost("/api/solicitacoes", async ([AsParameters] SubmitQuoteRequest request, QuoteSubmissionService submissions) =>
         {
-            var result = await submissions.Submit(input, request.Headers["Idempotency-Key"].ToString());
+            var result = await submissions.Submit(request.Input, request.IdempotencyKey ?? "");
             return result.Status switch
             {
                 QuoteSubmissionStatus.InvalidQuote => Results.ValidationProblem(result.Errors!),
